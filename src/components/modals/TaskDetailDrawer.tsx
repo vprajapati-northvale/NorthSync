@@ -237,9 +237,13 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
 
   const handleHandoverSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (handoverAction === 'return_changes' && !handoverComment.trim()) return;
     handoverTask(task.id, {
       action: handoverAction,
-      nextAssigneeId: handoverAction === 'assign_next' || handoverAction === 'complete_stage' ? handoverTarget || undefined : undefined,
+      nextAssigneeId:
+        handoverAction === 'assign_next' || handoverAction === 'complete_stage' || handoverAction === 'return_changes'
+          ? handoverTarget || undefined
+          : undefined,
       reviewerId: handoverAction === 'submit_review' || handoverAction === 'request_approval' ? handoverTarget || task.reviewerId : undefined,
       comment: handoverComment,
       publishedPostLink: handoverAction === 'mark_published' ? publishLink : undefined,
@@ -377,6 +381,30 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
               <ArrowRightLeft className="h-3.5 w-3.5" />
               Handover / Workflow
             </button>
+
+            {(previousAssignees.length > 0 ||
+              task.status === 'under_review' ||
+              task.status === 'final_approval_pending') &&
+              task.status !== 'completed' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const lastPrev =
+                      task.previousAssigneeIds[task.previousAssigneeIds.length - 1] ||
+                      task.requestedById ||
+                      task.createdById ||
+                      '';
+                    setHandoverAction('return_changes');
+                    setHandoverTarget(lastPrev);
+                    setHandoverOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300 cursor-pointer"
+                  title="Send task back to the previous person with a remark"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Send back
+                </button>
+              )}
 
             {workflowTpl && (task.currentStageIndex ?? 0) < workflowTpl.stages.length - 1 && task.status !== 'completed' && (
               <button
@@ -525,13 +553,24 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <select
                   value={handoverAction}
-                  onChange={(e) => setHandoverAction(e.target.value as typeof handoverAction)}
+                  onChange={(e) => {
+                    const next = e.target.value as typeof handoverAction;
+                    setHandoverAction(next);
+                    if (next === 'return_changes') {
+                      const lastPrev =
+                        task.previousAssigneeIds[task.previousAssigneeIds.length - 1] ||
+                        task.requestedById ||
+                        task.createdById ||
+                        '';
+                      setHandoverTarget(lastPrev);
+                    }
+                  }}
                   className="rounded-lg border border-[#E2E4ED] bg-white px-2.5 py-1.5 text-xs font-medium dark:border-[#2A3042] dark:bg-[#1C202D]"
                 >
                   <option value="submit_review">Submit for review</option>
                   <option value="request_approval">Request final approval</option>
                   <option value="assign_next">Assign to next employee</option>
-                  <option value="return_changes">Return for changes</option>
+                  <option value="return_changes">Send back to previous owner</option>
                   <option value="complete_stage">Mark stage as completed</option>
                   {task.category === 'Social Media' && <option value="mark_published">Mark post as published</option>}
                 </select>
@@ -539,6 +578,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
                 {(handoverAction === 'assign_next' ||
                   handoverAction === 'submit_review' ||
                   handoverAction === 'request_approval' ||
+                  handoverAction === 'return_changes' ||
                   handoverAction === 'complete_stage') && (
                   <select
                     value={handoverTarget}
@@ -546,13 +586,30 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
                     className="rounded-lg border border-[#E2E4ED] bg-white px-2.5 py-1.5 text-xs dark:border-[#2A3042] dark:bg-[#1C202D]"
                   >
                     <option value="">
-                      {handoverAction === 'assign_next' ? 'Select next employee...' : 'Use current reviewer'}
+                      {handoverAction === 'return_changes'
+                        ? 'Most recent previous owner'
+                        : handoverAction === 'assign_next'
+                          ? 'Select next employee...'
+                          : 'Use current reviewer'}
                     </option>
-                    {state.employees.map((e) => (
-                      <option key={e.id} value={e.id}>
-                        {e.name} ({e.role})
-                      </option>
-                    ))}
+                    {handoverAction === 'return_changes' && previousAssignees.length > 0 && (
+                      <optgroup label="Previous owners">
+                        {[...previousAssignees].reverse().map((e) =>
+                          e ? (
+                            <option key={`prev-${e.id}`} value={e.id}>
+                              {e.name} ({e.role})
+                            </option>
+                          ) : null
+                        )}
+                      </optgroup>
+                    )}
+                    <optgroup label={handoverAction === 'return_changes' ? 'All team members' : 'Team members'}>
+                      {state.employees.map((e) => (
+                        <option key={e.id} value={e.id}>
+                          {e.name} ({e.role})
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                 )}
               </div>
@@ -567,21 +624,46 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
                 />
               )}
 
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={handoverComment}
-                  onChange={(e) => setHandoverComment(e.target.value)}
-                  placeholder="Add handover note for the next owner / reviewer..."
-                  className="flex-1 rounded-lg border border-[#E2E4ED] bg-white px-3 py-1.5 text-xs dark:border-[#2A3042] dark:bg-[#1C202D]"
-                />
-                <button
-                  type="submit"
-                  className="rounded-lg bg-[#624CD4] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#533FC0] cursor-pointer"
-                >
-                  Confirm
-                </button>
-              </div>
+              {handoverAction === 'return_changes' ? (
+                <div className="space-y-2">
+                  <textarea
+                    rows={2}
+                    required
+                    value={handoverComment}
+                    onChange={(e) => setHandoverComment(e.target.value)}
+                    placeholder="Write a clear remark explaining what needs to be changed or fixed..."
+                    className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs focus:border-amber-500 focus:outline-none dark:border-amber-500/40 dark:bg-[#1C202D]"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
+                      This remark is saved in comments and sent as a notification.
+                    </span>
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 cursor-pointer shrink-0"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Send back with remark
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={handoverComment}
+                    onChange={(e) => setHandoverComment(e.target.value)}
+                    placeholder="Add handover note for the next owner / reviewer..."
+                    className="flex-1 rounded-lg border border-[#E2E4ED] bg-white px-3 py-1.5 text-xs dark:border-[#2A3042] dark:bg-[#1C202D]"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-[#624CD4] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#533FC0] cursor-pointer"
+                  >
+                    Confirm
+                  </button>
+                </div>
+              )}
             </form>
           )}
         </div>

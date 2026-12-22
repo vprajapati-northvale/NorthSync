@@ -77,6 +77,15 @@ export const SEED_COMPANIES: Company[] = [
     sector: 'Cross-Border Trade & Tech',
     createdAt: isoAt(offsetDateKey(-120, today), 9, 0),
   },
+  {
+    id: 'comp-northsync-desk',
+    name: 'NorthSync Desk',
+    shortCode: 'DESK',
+    color: '#475569',
+    softBg: '#F1F5F9',
+    sector: 'General & Cross-Team Tasks',
+    createdAt: isoAt(offsetDateKey(-100, today), 9, 0),
+  },
 ];
 
 export const SEED_EMPLOYEES: Employee[] = [

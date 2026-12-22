@@ -519,6 +519,7 @@ const COMPANY_SHORTCODE_ORDER: Record<string, number> = {
   HNY: 3,
   INT: 4,
   NXG: 5,
+  DESK: 6,
 };
 
 const COMPANY_ID_ORDER: Record<string, number> = {
@@ -528,6 +529,7 @@ const COMPANY_ID_ORDER: Record<string, number> = {
   'comp-honeyverse': 3,
   'comp-integra': 4,
   'comp-nexa': 5,
+  'comp-northsync-desk': 6,
 };
 
 export function normalizeCompanyName(name: string): string {

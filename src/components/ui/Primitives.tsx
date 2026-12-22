@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Folder,
   Info,
+  Layers,
   SignalHigh,
   SignalLow,
   SignalMedium,
@@ -89,7 +90,11 @@ export function CompanyMark({ company, size = 'sm' }: { company?: Company; size?
       style={{ backgroundColor: `${color}1A`, color }}
       aria-hidden="true"
     >
-      <Folder className={iconSizes[size]} fill="currentColor" fillOpacity={0.85} />
+      {company?.id === 'comp-northsync-desk' || company?.shortCode === 'DESK' ? (
+        <Layers className={iconSizes[size]} />
+      ) : (
+        <Folder className={iconSizes[size]} fill="currentColor" fillOpacity={0.85} />
+      )}
     </span>
   );
 }

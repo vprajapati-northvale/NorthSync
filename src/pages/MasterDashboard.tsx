@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { motion } from 'framer-motion';
 import { ArrowRight, Clock, Plus } from 'lucide-react';
 import {
   Area,
@@ -148,14 +149,35 @@ export function MasterDashboard({ onOpenCompany, onOpenTask, onOpenNewTask, onNa
   return (
     <div className="mx-auto max-w-[1400px] space-y-8 p-5 lg:p-8">
       {/* Greeting Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="font-display text-2xl font-semibold tracking-tight text-[#14151A] dark:text-[#EDEEF2]">
-            {getGreeting(tz)}, {firstName}
-          </h2>
-          <p className="mt-1 text-xs text-[#6B7280] dark:text-[#8E95A8]">
-            {formatLongDate(todayKey)} · {companyCards.length} active companies
-          </p>
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
+      >
+        <div className="flex items-center gap-3.5">
+          {/* Lightweight geometric sync graphic */}
+          <div
+            className="hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#ECEEF2] bg-white shadow-xs dark:border-[#1B1D24] dark:bg-[#111216] animate-float-soft"
+            aria-hidden="true"
+          >
+            <svg viewBox="0 0 36 36" className="h-7 w-7" fill="none">
+              <circle cx="18" cy="18" r="13" stroke="#624CD4" strokeOpacity="0.22" strokeWidth="1.5" strokeDasharray="3 3" />
+              <circle cx="18" cy="18" r="7.5" stroke="#0D9488" strokeOpacity="0.4" strokeWidth="1.5" />
+              <circle cx="18" cy="18" r="2.6" fill="#624CD4" />
+              <circle cx="18" cy="5" r="2" fill="#0D9488" />
+              <circle cx="29" cy="24" r="1.8" fill="#7661E2" fillOpacity="0.7" />
+              <circle cx="7" cy="24" r="1.6" fill="#F59E0B" fillOpacity="0.8" />
+            </svg>
+          </div>
+          <div>
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-[#14151A] dark:text-[#EDEEF2]">
+              {getGreeting(tz)}, {firstName}
+            </h2>
+            <p className="mt-1 text-xs text-[#6B7280] dark:text-[#8E95A8]">
+              {formatLongDate(todayKey)} · {companyCards.length} active workspaces
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -174,7 +196,7 @@ export function MasterDashboard({ onOpenCompany, onOpenTask, onOpenNewTask, onNa
             Add task
           </button>
         </div>
-      </div>
+      </motion.div>
 
       {/* Unified Minimalist Metric Strip */}
       <div className="grid grid-cols-2 divide-y divide-[#ECEEF2] overflow-hidden rounded-xl border border-[#ECEEF2] bg-white sm:grid-cols-3 sm:divide-x lg:grid-cols-6 lg:divide-y-0 dark:divide-[#1B1D24] dark:border-[#1B1D24] dark:bg-[#111216]">
@@ -203,7 +225,7 @@ export function MasterDashboard({ onOpenCompany, onOpenTask, onOpenNewTask, onNa
       {/* Six Company Overview Cards (Reference 3 Nexdo style) */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="font-display text-sm font-bold text-[#171923] dark:text-[#EEF0F4]">Companies overview</h3>
+          <h3 className="font-display text-sm font-bold text-[#171923] dark:text-[#EEF0F4]">Workspaces overview</h3>
           <button
             onClick={() => onNavigate('tasks')}
             className="text-xs font-medium text-[#624CD4] hover:underline dark:text-[#B7A9FA] cursor-pointer"
@@ -213,11 +235,16 @@ export function MasterDashboard({ onOpenCompany, onOpenTask, onOpenNewTask, onNa
         </div>
 
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
-          {companyCards.map(({ company, active, completed, approvals, members, pct }) => (
-            <button
+          {companyCards.map(({ company, active, completed, approvals, members, pct }, idx) => (
+            <motion.button
               key={company.id}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28, delay: Math.min(idx * 0.04, 0.28), ease: [0.22, 1, 0.36, 1] }}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.99 }}
               onClick={() => onOpenCompany(company.id)}
-              className="group flex flex-col justify-between rounded-xl border border-[#ECEEF2] bg-white p-5 text-left transition-colors hover:border-[#D4D7E2] dark:border-[#1B1D24] dark:bg-[#111216] dark:hover:border-[#2D303D] cursor-pointer"
+              className="group flex flex-col justify-between rounded-xl border border-[#ECEEF2] bg-white p-5 text-left transition-shadow hover:border-[#D4D7E2] hover:shadow-md hover:shadow-slate-900/[0.04] dark:border-[#1B1D24] dark:bg-[#111216] dark:hover:border-[#2D303D] cursor-pointer"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -253,13 +280,16 @@ export function MasterDashboard({ onOpenCompany, onOpenTask, onOpenNewTask, onNa
                   <span className="font-semibold text-[#171923] tabular-nums dark:text-[#EEF0F4]">{pct}%</span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#ECEEF4] dark:bg-[#232836]">
-                  <div
-                    className="h-full rounded-full transition-all duration-500"
-                    style={{ width: `${pct}%`, backgroundColor: company.color }}
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${pct}%` }}
+                    transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                    className="h-full rounded-full"
+                    style={{ backgroundColor: company.color }}
                   />
                 </div>
               </div>
-            </button>
+            </motion.button>
           ))}
         </div>
       </section>

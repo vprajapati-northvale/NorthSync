@@ -87,6 +87,37 @@
   background-color: #0C0D10;
 }
 
+/* Subtle architectural dot grid & soft float utility (GPU-only) */
+.bg-dot-subtle {
+  background-image: radial-gradient(rgba(20, 21, 26, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.dark .bg-dot-subtle {
+  background-image: radial-gradient(rgba(237, 238, 242, 0.07) 1px, transparent 1px);
+}
+
+.bg-auth-glow {
+  background:
+    radial-gradient(640px circle at 20% 18%, rgba(118, 97, 226, 0.11), transparent 55%),
+    radial-gradient(560px circle at 82% 78%, rgba(13, 148, 136, 0.09), transparent 55%);
+}
+
+.dark .bg-auth-glow {
+  background:
+    radial-gradient(640px circle at 20% 18%, rgba(118, 97, 226, 0.16), transparent 55%),
+    radial-gradient(560px circle at 82% 78%, rgba(13, 148, 136, 0.11), transparent 55%);
+}
+
+@keyframes float-soft {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+.animate-float-soft {
+  animation: float-soft 5.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

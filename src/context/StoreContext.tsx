@@ -364,6 +364,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const lastSyncedSignaturesRef = useRef<Map<string, string>>(new Map());
   const snapshotsInitializedRef = useRef(false);
   const autoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const deskEnsuredRef = useRef(false);
 
   const channelRef = useRef<BroadcastChannel | null>(null);
   const skipBroadcastRef = useRef(false);
@@ -718,6 +719,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             };
           });
           setState((prev) => ({ ...prev, companies: sortCompanies(companies) }));
+
+          // Ensure "NorthSync Desk" exists in existing live workspaces for non-company/general tasks
+          if (
+            !deskEnsuredRef.current &&
+            authUser?.email === BOOTSTRAPPED_ADMIN_EMAIL &&
+            !companies.some((c) => c.id === 'comp-northsync-desk' || c.shortCode === 'DESK')
+          ) {
+            deskEnsuredRef.current = true;
+            setDoc(doc(db, 'workspaces', WORKSPACE_ID, 'companies', 'comp-northsync-desk'), {
+              name: 'NorthSync Desk',
+              shortCode: 'DESK',
+              color: '#475569',
+              softBg: '#F1F5F9',
+              sector: 'General & Cross-Team Tasks',
+              archived: false,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            }).catch((err) => handleFirestoreError(err, OperationType.WRITE, `${basePath}/companies/comp-northsync-desk`));
+          }
         },
         (err) => handleFirestoreError(err, OperationType.LIST, `${basePath}/companies`)
       )
@@ -1869,10 +1889,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         summary = `Handed over task to ${getEmployee(assignedToId)?.name || 'next employee'}.`;
         nextStageIndex += 1;
       } else if (payload.action === 'return_changes') {
+        const latestPrev =
+          oldTask.previousAssigneeIds[oldTask.previousAssigneeIds.length - 1] ||
+          oldTask.requestedById ||
+          oldTask.createdById;
+        const returnToId = payload.nextAssigneeId || latestPrev || oldTask.assignedToId;
+        if (oldTask.assignedToId && returnToId !== oldTask.assignedToId) {
+          newPrevAssignees.add(oldTask.assignedToId);
+        }
+        assignedToId = returnToId;
+        nextStageIndex = Math.max(0, nextStageIndex - 1);
         newStatus = 'changes_required';
         approvalStatus = 'changes_requested';
         action = 'changes_requested';
-        summary = `Returned task for changes.`;
+        summary = `Sent back to ${getEmployee(returnToId)?.name || 'previous owner'} for changes.`;
       } else if (payload.action === 'complete_stage') {
         if (tpl && nextStageIndex < tpl.stages.length - 1) {
           nextStageIndex += 1;
@@ -1914,6 +1944,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         summary = 'Published social media post and closed task.';
       }
 
+      const remarkMentionId =
+        payload.action === 'return_changes' ? assignedToId : payload.nextAssigneeId;
       const nextComments = payload.comment.trim()
         ? [
             ...oldTask.comments,
@@ -1922,7 +1954,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               authorId: state.currentUserId,
               content: payload.comment.trim(),
               type: (payload.action === 'return_changes' ? 'issue' : 'handover') as TaskComment['type'],
-              mentions: payload.nextAssigneeId ? [payload.nextAssigneeId] : [],
+              mentions: remarkMentionId ? [remarkMentionId] : [],
               createdAt: now,
               replies: [],
             },

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   Bell,
   Calendar,
@@ -163,19 +164,27 @@ export function Sidebar({
                 key={item.id}
                 onClick={() => handleNav(item.id)}
                 title={collapsed ? item.label : undefined}
-                className={`group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors cursor-pointer ${
+                className={`relative group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors cursor-pointer ${
                   collapsed ? 'justify-center px-0' : ''
                 } ${
                   isActive
-                    ? 'bg-[#EFF0F4] text-[#14151A] dark:bg-[#191B23] dark:text-[#F5F6F8]'
+                    ? 'text-[#14151A] dark:text-[#F5F6F8]'
                     : 'text-[#5A6070] hover:bg-[#F4F5F8] hover:text-[#14151A] dark:text-[#8E95A8] dark:hover:bg-[#15171F] dark:hover:text-[#EDEEF2]'
                 }`}
               >
-                <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#624CD4] dark:text-[#A99BF8]' : 'text-[#8C92A3] group-hover:text-[#5A6070] dark:group-hover:text-[#C4C9D6]'}`} />
-                {!collapsed && <span className="flex-1 truncate text-left whitespace-nowrap">{item.label}</span>}
+                {isActive && (
+                  <motion.span
+                    layoutId="sidebar-active-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    className="absolute inset-0 -z-0 rounded-lg bg-[#EFF0F4] dark:bg-[#191B23]"
+                    aria-hidden="true"
+                  />
+                )}
+                <Icon className={`relative z-10 h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105 ${isActive ? 'text-[#624CD4] dark:text-[#A99BF8]' : 'text-[#8C92A3] group-hover:text-[#5A6070] dark:group-hover:text-[#C4C9D6]'}`} />
+                {!collapsed && <span className="relative z-10 flex-1 truncate text-left whitespace-nowrap">{item.label}</span>}
                 {!collapsed && item.badge && (
                   <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${
+                    className={`relative z-10 rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${
                       item.id === 'notifications'
                         ? 'bg-[#14151A] text-white dark:bg-[#EDEEF2] dark:text-[#0C0D10]'
                         : item.id === 'team'
@@ -196,33 +205,46 @@ export function Sidebar({
           {!collapsed && (
             <div className="flex items-center justify-between px-2.5 pb-1.5">
               <p className="text-[11px] font-medium text-[#8B93A7] dark:text-[#6E778C]">Companies</p>
-              <span className="text-[10px] text-[#9AA2B5] tabular-nums">{activeCompanies.length}</span>
+              <span className="text-[10px] text-[#9AA2B5] tabular-nums">
+                {activeCompanies.filter((c) => c.id !== 'comp-northsync-desk' && c.shortCode !== 'DESK').length}
+              </span>
             </div>
           )}
           {activeCompanies.map((company) => {
             const isActive = activePage === 'company' && activeCompanyId === company.id;
+            const isDesk = company.id === 'comp-northsync-desk' || company.shortCode === 'DESK';
             const openCount = accessibleActiveTasks.filter((t) => t.companyId === company.id && t.status !== 'completed').length;
             return (
-              <button
-                key={company.id}
-                onClick={() => handleNav('company', company.id)}
-                title={collapsed ? company.name : undefined}
-                className={`group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors cursor-pointer ${
-                  collapsed ? 'justify-center px-0' : ''
-                } ${
-                  isActive
-                    ? 'bg-[#EFF0F4] text-[#14151A] dark:bg-[#191B23] dark:text-[#F5F6F8]'
-                    : 'text-[#5A6070] hover:bg-[#F4F5F8] hover:text-[#14151A] dark:text-[#8E95A8] dark:hover:bg-[#15171F] dark:hover:text-[#EDEEF2]'
-                }`}
-              >
-                <CompanyMark company={company} size="sm" />
-                {!collapsed && (
-                  <>
-                    <span className="flex-1 truncate text-left whitespace-nowrap">{company.name}</span>
-                    <span className="text-[11px] text-[#9AA2B5] tabular-nums dark:text-[#6E778C]">{openCount}</span>
-                  </>
+              <React.Fragment key={company.id}>
+                {isDesk && (
+                  <div className="my-2 border-t border-[#ECEEF2] pt-2 dark:border-[#1B1D24]">
+                    {!collapsed && (
+                      <p className="px-2.5 pb-1 text-[10px] font-medium uppercase tracking-wider text-[#9AA2B5] dark:text-[#636B80]">
+                        General
+                      </p>
+                    )}
+                  </div>
                 )}
-              </button>
+                <button
+                  onClick={() => handleNav('company', company.id)}
+                  title={collapsed ? company.name : undefined}
+                  className={`group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-all duration-150 cursor-pointer ${
+                    collapsed ? 'justify-center px-0' : ''
+                  } ${
+                    isActive
+                      ? 'bg-[#EFF0F4] text-[#14151A] dark:bg-[#191B23] dark:text-[#F5F6F8]'
+                      : 'text-[#5A6070] hover:bg-[#F4F5F8] hover:text-[#14151A] hover:translate-x-[1px] dark:text-[#8E95A8] dark:hover:bg-[#15171F] dark:hover:text-[#EDEEF2]'
+                  }`}
+                >
+                  <CompanyMark company={company} size="sm" />
+                  {!collapsed && (
+                    <>
+                      <span className="flex-1 truncate text-left whitespace-nowrap">{company.name}</span>
+                      <span className="text-[11px] text-[#9AA2B5] tabular-nums dark:text-[#6E778C]">{openCount}</span>
+                    </>
+                  )}
+                </button>
+              </React.Fragment>
             );
           })}
         </div>
