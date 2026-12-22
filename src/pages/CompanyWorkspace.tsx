@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Calendar as CalendarIcon, Columns3, GanttChartSquare, Plus, Table as TableIcon } from 'lucide-react';
 import { INITIAL_FILTERS, TaskFilters, TaskStatus, TaskViewMode } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
-import { ACTION_LABELS, formatDateTime, isTaskOverdue } from '@/src/lib/utils';
+import { ACTION_LABELS, canAccessCompany, formatDateTime, isTaskOverdue } from '@/src/lib/utils';
 import { Avatar, AvatarStack, CompanyMark, StatusLabel } from '@/src/components/ui/Primitives';
 import { KanbanBoard } from '@/src/components/tasks/KanbanBoard';
 import { TaskTable } from '@/src/components/tasks/TaskTable';
@@ -17,7 +17,7 @@ interface CompanyWorkspaceProps {
 }
 
 export function CompanyWorkspace({ companyId, onSelectTask, onOpenNewTask }: CompanyWorkspaceProps) {
-  const { state, getCompany, getEmployee } = useStore();
+  const { state, currentUser, getCompany, getEmployee } = useStore();
   const company = getCompany(companyId);
   const [subTab, setSubTab] = useState<'tasks' | 'approvals' | 'activity'>('tasks');
   const [viewMode, setViewMode] = useState<TaskViewMode>('board');
@@ -69,6 +69,19 @@ export function CompanyWorkspace({ companyId, onSelectTask, onOpenNewTask }: Com
 
   if (!company) return null;
 
+  if (!canAccessCompany(currentUser, companyId)) {
+    return (
+      <div className="mx-auto max-w-lg p-12 text-center space-y-2">
+        <h2 className="font-display text-base font-semibold text-[#14151A] dark:text-[#EDEEF2]">
+          Restricted company account
+        </h2>
+        <p className="text-xs text-[#6B7280] dark:text-[#8E95A8]">
+          Your {currentUser.role} role is scoped to your assigned company workspace only. Contact a Manager if you need access to {company.name}.
+        </p>
+      </div>
+    );
+  }
+
   const completedCount = activeCompanyTasks.filter((t) => t.status === 'completed').length;
   const activeCount = activeCompanyTasks.filter((t) => t.status !== 'completed').length;
   const overdueCount = activeCompanyTasks.filter((t) => isTaskOverdue(t, tz)).length;
@@ -76,18 +89,18 @@ export function CompanyWorkspace({ companyId, onSelectTask, onOpenNewTask }: Com
   const pct = activeCompanyTasks.length === 0 ? 0 : Math.round((completedCount / activeCompanyTasks.length) * 100);
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5 p-4 lg:p-6">
-      {/* Company Header Card */}
-      <div className="rounded-2xl border border-[#E6E7EF] bg-white p-5 dark:border-[#242938] dark:bg-[#151821]">
+    <div className="mx-auto max-w-[1400px] space-y-6 p-5 lg:p-8">
+      {/* Open Editorial Company Header */}
+      <div className="space-y-5 border-b border-[#ECEEF2] pb-6 dark:border-[#1B1D24]">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-3.5">
             <CompanyMark company={company} size="md" />
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-display text-xl font-bold text-[#171923] dark:text-[#EEF0F4]">{company.name}</h2>
-                <span className="font-mono text-xs text-[#7B8396]">{company.shortCode}</span>
+                <h2 className="font-display text-xl font-semibold text-[#14151A] dark:text-[#EDEEF2]">{company.name}</h2>
+                <span className="font-mono text-xs text-[#8C92A3]">{company.shortCode}</span>
               </div>
-              <p className="text-xs text-[#647087] dark:text-[#9AA3B5]">{company.sector}</p>
+              <p className="text-xs text-[#6B7280] dark:text-[#8E95A8]">{company.sector}</p>
             </div>
           </div>
 
@@ -95,67 +108,70 @@ export function CompanyWorkspace({ companyId, onSelectTask, onOpenNewTask }: Com
             <AvatarStack employees={members} max={5} />
             <button
               onClick={() => onOpenNewTask({ companyId })}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#624CD4] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#533FC0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#14151A] px-3.5 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 dark:bg-[#EDEEF2] dark:text-[#0C0D10] cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
-              Add task for {company.shortCode}
+              Add task
             </button>
           </div>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-4 border-t border-[#F0F1F6] pt-4 sm:grid-cols-5 dark:border-[#212533]">
+        <div className="grid grid-cols-2 gap-6 sm:grid-cols-5">
           <div>
-            <p className="text-[11px] text-[#7B8396]">Active tasks</p>
-            <p className="font-display text-lg font-bold text-[#171923] tabular-nums dark:text-[#EEF0F4]">{activeCount}</p>
+            <p className="text-[11px] text-[#8C92A3]">Active</p>
+            <p className="mt-0.5 font-display text-xl font-semibold text-[#14151A] tabular-nums dark:text-[#EDEEF2]">{activeCount}</p>
           </div>
           <div>
-            <p className="text-[11px] text-[#7B8396]">Completed</p>
-            <p className="font-display text-lg font-bold text-emerald-600 tabular-nums dark:text-emerald-400">{completedCount}</p>
+            <p className="text-[11px] text-[#8C92A3]">Completed</p>
+            <p className="mt-0.5 font-display text-xl font-semibold text-[#14151A] tabular-nums dark:text-[#EDEEF2]">{completedCount}</p>
           </div>
           <div>
-            <p className="text-[11px] text-[#7B8396]">Pending approvals</p>
-            <p className="font-display text-lg font-bold text-amber-600 tabular-nums dark:text-amber-400">{awaitingCount}</p>
+            <p className="text-[11px] text-[#8C92A3]">Awaiting review</p>
+            <p className={`mt-0.5 font-display text-xl font-semibold tabular-nums ${awaitingCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-[#14151A] dark:text-[#EDEEF2]'}`}>{awaitingCount}</p>
           </div>
           <div>
-            <p className="text-[11px] text-[#7B8396]">Overdue</p>
-            <p className="font-display text-lg font-bold text-red-600 tabular-nums dark:text-red-400">{overdueCount}</p>
+            <p className="text-[11px] text-[#8C92A3]">Overdue</p>
+            <p className={`mt-0.5 font-display text-xl font-semibold tabular-nums ${overdueCount > 0 ? 'text-red-600 dark:text-red-400' : 'text-[#14151A] dark:text-[#EDEEF2]'}`}>{overdueCount}</p>
           </div>
-          <div className="col-span-2 sm:col-span-1">
-            <div className="flex items-center justify-between text-[11px] text-[#7B8396]">
+          <div className="col-span-2 sm:col-span-1 flex flex-col justify-center">
+            <div className="flex items-center justify-between text-[11px] text-[#8C92A3]">
               <span>Progress</span>
-              <span className="font-semibold text-[#171923] tabular-nums dark:text-[#EEF0F4]">{pct}%</span>
+              <span className="font-medium text-[#14151A] tabular-nums dark:text-[#EDEEF2]">{pct}%</span>
             </div>
-            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#ECEEF4] dark:bg-[#232836]">
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#ECEEF2] dark:bg-[#1E2028]">
               <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: company.color }} />
             </div>
           </div>
         </div>
       </div>
 
-      {/* Sub-navigation + View Mode toggle */}
+      {/* Sub-navigation (minimalist underline tabs) + View Mode toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 rounded-lg bg-[#EEF0F5] p-1 dark:bg-[#191D28]">
+        <div className="flex items-center gap-5 border-b border-transparent">
           {[
-            { id: 'tasks', label: 'Tasks & Board' },
+            { id: 'tasks', label: 'Tasks' },
             { id: 'approvals', label: `Approvals (${awaitingCount})` },
-            { id: 'activity', label: `Activity History (${companyActivities.length})` },
+            { id: 'activity', label: `Activity (${companyActivities.length})` },
           ].map((t) => (
             <button
               key={t.id}
               onClick={() => setSubTab(t.id as typeof subTab)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              className={`relative pb-1.5 text-xs font-medium transition-colors cursor-pointer ${
                 subTab === t.id
-                  ? 'bg-white text-[#171923] shadow-xs dark:bg-[#252A39] dark:text-[#EEF0F4]'
-                  : 'text-[#606A7E] hover:text-[#171923] dark:text-[#96A0B5]'
+                  ? 'text-[#14151A] dark:text-[#EDEEF2]'
+                  : 'text-[#6B7280] hover:text-[#14151A] dark:text-[#8E95A8]'
               }`}
             >
               {t.label}
+              {subTab === t.id && (
+                <span className="absolute inset-x-0 bottom-0 h-[1.5px] rounded-full bg-[#14151A] dark:bg-[#EDEEF2]" />
+              )}
             </button>
           ))}
         </div>
 
         {subTab === 'tasks' && (
-          <div className="flex items-center gap-1 rounded-lg border border-[#E6E7EF] bg-white p-1 dark:border-[#242938] dark:bg-[#151821]">
+          <div className="flex items-center gap-1 rounded-lg border border-[#E6E8EE] bg-white p-0.5 dark:border-[#1F222C] dark:bg-[#111216]">
             {[
               { id: 'board', label: 'Board', icon: Columns3 },
               { id: 'table', label: 'Table', icon: TableIcon },

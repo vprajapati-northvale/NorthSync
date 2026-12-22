@@ -46,18 +46,52 @@ service cloud.firestore {
       );
     }
 
+    function memberData(workspaceId) {
+      return get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data;
+    }
+
+    function hasApprovedMemberDoc(workspaceId) {
+      return exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)) &&
+        (!('accessStatus' in memberData(workspaceId)) || memberData(workspaceId).accessStatus == 'approved');
+    }
+
     function isWorkspaceMember(workspaceId) {
       return isVerified() && (
         isAdmin() ||
-        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid))
+        hasApprovedMemberDoc(workspaceId)
       );
+    }
+
+    function isWorkspaceManager(workspaceId) {
+      return isVerified() && (
+        isAdmin() || (
+          hasApprovedMemberDoc(workspaceId) && (
+            memberData(workspaceId).role == 'Director' ||
+            memberData(workspaceId).role == 'Manager' ||
+            memberData(workspaceId).canManageUsers == true
+          )
+        )
+      );
+    }
+
+    function isScopedComplianceMember(workspaceId) {
+      return hasApprovedMemberDoc(workspaceId) && (
+        memberData(workspaceId).role == 'Chartered Accountant (CA)' ||
+        memberData(workspaceId).role == 'Company Secretary (CS)'
+      );
+    }
+
+    function canReadCompanyData(workspaceId, companyId) {
+      return isAdmin() ||
+        !isScopedComplianceMember(workspaceId) ||
+        (companyId in memberData(workspaceId).companyIds);
     }
 
     function isWorkspaceApprover(workspaceId) {
       return isVerified() && (
         isAdmin() || (
-          exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)) &&
-          get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.canApproveFinal == true
+          hasApprovedMemberDoc(workspaceId) &&
+          memberData(workspaceId).canApproveFinal == true
         )
       );
     }
@@ -121,7 +155,8 @@ service cloud.firestore {
         'id', 'authUid', 'name', 'role', 'department', 'initials',
         'avatarBg', 'avatarText', 'companyIds',
         'canApproveFinal', 'canManageUsers', 'canManageCompanies', 'canViewAllCompanies',
-        'weeklyCapacityHours', 'createdAt', 'updatedAt'
+        'weeklyCapacityHours', 'accessStatus', 'requestNote', 'requestedAt', 'approvedById',
+        'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.id) &&
       isOptString(data, 'authUid', 128) &&
@@ -137,6 +172,10 @@ service cloud.firestore {
       data.canManageCompanies is bool &&
       data.canViewAllCompanies is bool &&
       (!('weeklyCapacityHours' in data) || (data.weeklyCapacityHours is number && data.weeklyCapacityHours >= 1 && data.weeklyCapacityHours <= 120)) &&
+      (!('accessStatus' in data) || data.accessStatus in ['pending', 'approved', 'rejected']) &&
+      isOptString(data, 'requestNote', 300) &&
+      isOptString(data, 'requestedAt', 40) &&
+      isOptString(data, 'approvedById', 128) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -214,7 +253,7 @@ service cloud.firestore {
         'status', 'workflowTemplateId', 'currentStageIndex',
         'requiresFinalApproval', 'approvalStatus', 'materiallyChangedSinceApproval',
         'approvalHistory', 'subtasks', 'attachments', 'comments', 'socialMedia',
-        'isBlocked', 'blockerNote', 'completedAt', 'archived', 'archivedAt', 'createdAt', 'updatedAt'
+        'isBlocked', 'blockerNote', 'dependsOnTaskIds', 'completedAt', 'archived', 'archivedAt', 'createdAt', 'updatedAt'
       ]) &&
       isOptString(data, 'id', 128) &&
       isValidString(data.code, 1, 24) &&
@@ -239,7 +278,7 @@ service cloud.firestore {
       data.estimatedHours is number && data.estimatedHours >= 0 && data.estimatedHours <= 1000 &&
       data.actualHours is number && data.actualHours >= 0 && data.actualHours <= 2000 &&
       data.status in [
-        'briefing', 'pending', 'in_progress', 'under_review',
+        'briefing', 'pending', 'content_writing', 'in_progress', 'under_review',
         'changes_required', 'final_approval_pending', 'approved', 'completed', 'on_hold'
       ] &&
       isOptString(data, 'workflowTemplateId', 128) &&
@@ -254,6 +293,7 @@ service cloud.firestore {
       (!('socialMedia' in data) || data.socialMedia is map) &&
       (!('isBlocked' in data) || data.isBlocked is bool) &&
       isOptString(data, 'blockerNote', 500) &&
+      (!('dependsOnTaskIds' in data) || isValidStringList(data.dependsOnTaskIds, 20)) &&
       isOptString(data, 'completedAt', 40) &&
       (!('archived' in data) || data.archived is bool) &&
       isOptString(data, 'archivedAt', 40) &&
@@ -407,7 +447,7 @@ service cloud.firestore {
 
       // Members Directory (NO PII stored here)
       match /members/{memberId} {
-        allow get: if isValidId(memberId) && isWorkspaceMember(workspaceId);
+        allow get: if isValidId(memberId) && (isOwner(memberId) || isWorkspaceMember(workspaceId));
         allow list: if isWorkspaceMember(workspaceId);
         allow create: if isValidId(memberId) && isVerified() &&
           isValidMember(incoming()) &&
@@ -417,19 +457,34 @@ service cloud.firestore {
             isAdmin() || (
               memberId == request.auth.uid &&
               incoming().authUid == request.auth.uid &&
+              incoming().accessStatus == 'pending' &&
+              incoming().companyIds.size() == 0 &&
               incoming().canApproveFinal == false &&
               incoming().canManageUsers == false &&
               incoming().canManageCompanies == false &&
               incoming().canViewAllCompanies == false
             )
           );
-        allow update: if isValidId(memberId) && isWorkspaceMember(workspaceId) &&
+        allow update: if isValidId(memberId) && isVerified() &&
           isValidMember(incoming()) &&
           incoming().id == existing().id &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time && (
             isAdmin() || (
-              memberId == request.auth.uid &&
+              isWorkspaceManager(workspaceId) &&
+              existing().role != 'Director' &&
+              incoming().role != 'Director' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'role', 'department', 'companyIds', 'accessStatus',
+                'canApproveFinal', 'canManageUsers', 'canManageCompanies', 'canViewAllCompanies',
+                'weeklyCapacityHours', 'approvedById', 'updatedAt'
+              ])
+            ) || (
+              isOwner(memberId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['requestNote', 'updatedAt'])
+            ) || (
+              isOwner(memberId) &&
+              isWorkspaceMember(workspaceId) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['name', 'initials', 'avatarBg', 'avatarText', 'updatedAt'])
             )
           );
@@ -512,16 +567,19 @@ service cloud.firestore {
         allow delete: if isValidId(ruleId) && (isAdmin() || (isWorkspaceMember(workspaceId) && existing().createdByUid == request.auth.uid));
       }
 
-      // Tasks (with approval gate & bounded arrays)
+      // Tasks (with approval gate, bounded arrays & CA/CS company isolation)
       match /tasks/{taskId} {
-        allow get: if isValidId(taskId) && isWorkspaceMember(workspaceId);
-        allow list: if isWorkspaceMember(workspaceId);
+        allow get: if isValidId(taskId) && isWorkspaceMember(workspaceId) && canReadCompanyData(workspaceId, existing().companyId);
+        allow list: if isWorkspaceMember(workspaceId) && canReadCompanyData(workspaceId, resource.data.companyId);
         allow create: if isValidId(taskId) && isWorkspaceMember(workspaceId) &&
+          canReadCompanyData(workspaceId, incoming().companyId) &&
           isValidTask(incoming()) &&
           incoming().createdByUid == request.auth.uid &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time;
         allow update: if isValidId(taskId) && isWorkspaceMember(workspaceId) &&
+          canReadCompanyData(workspaceId, existing().companyId) &&
+          canReadCompanyData(workspaceId, incoming().companyId) &&
           isValidTask(incoming()) &&
           incoming().createdByUid == existing().createdByUid &&
           incoming().createdAt == existing().createdAt &&
@@ -548,7 +606,7 @@ service cloud.firestore {
                     'status', 'workflowTemplateId', 'currentStageIndex',
                     'requiresFinalApproval', 'approvalStatus', 'materiallyChangedSinceApproval',
                     'subtasks', 'attachments', 'comments', 'socialMedia',
-                    'isBlocked', 'blockerNote', 'completedAt', 'archived', 'archivedAt', 'updatedAt'
+                    'isBlocked', 'blockerNote', 'dependsOnTaskIds', 'completedAt', 'archived', 'archivedAt', 'updatedAt'
                   ]) &&
                   // Non-approvers cannot directly set approvalStatus to 'approved'
                   (incoming().approvalStatus == existing().approvalStatus || incoming().approvalStatus != 'approved' || isWorkspaceApprover(workspaceId))
@@ -559,11 +617,12 @@ service cloud.firestore {
         allow delete: if isValidId(taskId) && isAdmin();
       }
 
-      // Append-Only Activity Audit Log
+      // Append-Only Activity Audit Log (CA/CS company isolation)
       match /activities/{activityId} {
-        allow get: if isValidId(activityId) && isWorkspaceMember(workspaceId);
-        allow list: if isWorkspaceMember(workspaceId);
+        allow get: if isValidId(activityId) && isWorkspaceMember(workspaceId) && canReadCompanyData(workspaceId, existing().companyId);
+        allow list: if isWorkspaceMember(workspaceId) && canReadCompanyData(workspaceId, resource.data.companyId);
         allow create: if isValidId(activityId) && isWorkspaceMember(workspaceId) &&
+          canReadCompanyData(workspaceId, incoming().companyId) &&
           isValidActivity(incoming()) &&
           incoming().actorUid == request.auth.uid &&
           incoming().timestamp == request.time;

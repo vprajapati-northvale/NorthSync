@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, GanttChartSquare, Layers } from 'lucide-react';
+import { ChevronLeft, ChevronRight, GanttChartSquare, Layers, Link2 } from 'lucide-react';
 import { Task } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
 import {
@@ -201,6 +201,80 @@ export function TaskGanttRoadmap({ tasks, onSelectTask }: TaskGanttRoadmapProps)
     return first === last ? `${first} ${year}` : `${first} – ${last} ${year}`;
   }, [days]);
 
+  const taskById = useMemo(() => {
+    const map = new Map<string, Task>();
+    state.tasks.forEach((t) => map.set(t.id, t));
+    return map;
+  }, [state.tasks]);
+
+  // Precompute bar geometry for orthogonal SVG dependency connectors
+  const rowGeometry = useMemo(() => {
+    let y = 0;
+    const byId = new Map<string, { centerY: number; leftPx: number; rightPx: number; visible: boolean }>();
+    displayRows.forEach((row) => {
+      if (row.kind === 'group') {
+        y += 32; // h-8
+        return;
+      }
+      const task = row.task;
+      const isDragging = dragState?.taskId === task.id;
+      const range = isDragging && dragState ? computePreviewRange(dragState) : getEffectiveRange(task, todayKey);
+      const startOffset = diffDaysBetween(windowStart, range.start);
+      const endOffset = diffDaysBetween(windowStart, range.end);
+      const clampedStart = Math.max(0, startOffset);
+      const clampedEnd = Math.min(zoomDays - 1, endOffset);
+      const visible = endOffset >= 0 && startOffset < zoomDays;
+      const leftPx = clampedStart * dayWidth + 3;
+      const widthPx = Math.max(dayWidth - 6, (clampedEnd - clampedStart + 1) * dayWidth - 6);
+      byId.set(task.id, {
+        centerY: y + 24,
+        leftPx,
+        rightPx: leftPx + widthPx,
+        visible,
+      });
+      y += 48; // h-12
+    });
+    return { byId, totalHeight: y };
+  }, [displayRows, dragState, todayKey, windowStart, zoomDays, dayWidth]);
+
+  const dependencyLines = useMemo(() => {
+    const lines: Array<{ key: string; d: string; endX: number; endY: number; blocked: boolean }> = [];
+    displayRows.forEach((row) => {
+      if (row.kind !== 'task') return;
+      const target = row.task;
+      if (!target.dependsOnTaskIds || target.dependsOnTaskIds.length === 0) return;
+      const targetGeo = rowGeometry.byId.get(target.id);
+      if (!targetGeo || !targetGeo.visible) return;
+      target.dependsOnTaskIds.forEach((depId) => {
+        const depGeo = rowGeometry.byId.get(depId);
+        if (!depGeo || !depGeo.visible) return;
+        const depTask = taskById.get(depId);
+        const blocked = Boolean(depTask && depTask.status !== 'completed');
+        const startX = depGeo.rightPx;
+        const startY = depGeo.centerY;
+        const endX = targetGeo.leftPx;
+        const endY = targetGeo.centerY;
+        const midX =
+          endX >= startX + 18
+            ? startX + Math.min(18, (endX - startX) / 2)
+            : startX + 10;
+        const jogY = endY > startY ? startY + 20 : startY - 20;
+        const d =
+          endX >= startX + 18
+            ? `M ${startX} ${startY} L ${midX} ${startY} L ${midX} ${endY} L ${endX} ${endY}`
+            : `M ${startX} ${startY} L ${midX} ${startY} L ${midX} ${jogY} L ${endX - 10} ${jogY} L ${endX - 10} ${endY} L ${endX} ${endY}`;
+        lines.push({
+          key: `${depId}->${target.id}`,
+          d,
+          endX,
+          endY,
+          blocked,
+        });
+      });
+    });
+    return lines;
+  }, [displayRows, rowGeometry, taskById]);
+
   if (sortedTasks.length === 0) {
     return (
       <EmptyState
@@ -212,9 +286,9 @@ export function TaskGanttRoadmap({ tasks, onSelectTask }: TaskGanttRoadmapProps)
   }
 
   return (
-    <div className="rounded-xl border border-[#E6E7EF] bg-white overflow-hidden dark:border-[#242938] dark:bg-[#151821]">
+    <div className="overflow-hidden rounded-xl border border-[#ECEEF2] bg-white dark:border-[#1B1D24] dark:bg-[#111216]">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEEF4] px-4 py-3 dark:border-[#232836]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEEF2] px-4 py-3 dark:border-[#1B1D24]">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -262,16 +336,16 @@ export function TaskGanttRoadmap({ tasks, onSelectTask }: TaskGanttRoadmapProps)
               By company
             </button>
           )}
-          <div className="flex items-center gap-1 rounded-lg bg-[#EEF0F5] p-0.5 dark:bg-[#1A1E29]">
+          <div className="flex items-center gap-1 rounded-lg border border-[#ECEEF2] bg-[#FAFAFB] p-0.5 dark:border-[#1B1D24] dark:bg-[#0C0D10]">
             {([14, 28] as const).map((z) => (
               <button
                 key={z}
                 type="button"
                 onClick={() => setZoomDays(z)}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                   zoomDays === z
-                    ? 'bg-white text-[#171923] shadow-xs dark:bg-[#252A39] dark:text-[#EEF0F4]'
-                    : 'text-[#606A7E] hover:text-[#171923] dark:text-[#96A0B5]'
+                    ? 'bg-white text-[#14151A] shadow-xs dark:bg-[#181A22] dark:text-[#EDEEF2]'
+                    : 'text-[#6B7280] hover:text-[#14151A] dark:text-[#8E95A5]'
                 }`}
               >
                 {z === 14 ? '2 Weeks' : '4 Weeks'}
@@ -285,8 +359,8 @@ export function TaskGanttRoadmap({ tasks, onSelectTask }: TaskGanttRoadmapProps)
       <div className="custom-scrollbar overflow-x-auto select-none">
         <div className="flex min-w-max">
           {/* Left Sticky Task Column */}
-          <div className="sticky left-0 z-20 w-[230px] shrink-0 border-r border-[#E6E7EF] bg-white sm:w-[270px] dark:border-[#242938] dark:bg-[#151821]">
-            <div className="flex h-[52px] items-end border-b border-[#ECEEF4] px-4 pb-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#7B8396] dark:border-[#232836]">
+          <div className="sticky left-0 z-20 w-[230px] shrink-0 border-r border-[#ECEEF2] bg-white sm:w-[270px] dark:border-[#1B1D24] dark:bg-[#111216]">
+            <div className="flex h-[52px] items-end border-b border-[#ECEEF2] px-4 pb-2.5 text-[11px] font-medium uppercase tracking-wide text-[#8A909E] dark:border-[#1B1D24]">
               Task ({sortedTasks.length})
             </div>
             <div>
@@ -312,27 +386,39 @@ export function TaskGanttRoadmap({ tasks, onSelectTask }: TaskGanttRoadmapProps)
                 const comp = getCompany(task.companyId);
                 const owner = getEmployee(task.assignedToId);
                 const stMeta = STATUS_META[task.status];
+                const openDeps = (task.dependsOnTaskIds || []).filter((id) => {
+                  const dt = taskById.get(id);
+                  return dt && dt.status !== 'completed';
+                });
                 return (
                   <button
                     key={task.id}
                     type="button"
                     onClick={() => onSelectTask(task.id)}
-                    className={`flex h-12 w-full items-center justify-between gap-2.5 border-b border-[#F2F3F7] px-4 text-left transition-colors hover:bg-[#FAFBFD] dark:border-[#1E2230] dark:hover:bg-[#191D28] cursor-pointer ${
+                    className={`flex h-12 w-full items-center justify-between gap-2.5 border-b border-[#F2F3F7] px-4 text-left transition-colors hover:bg-[#FAFAFB] dark:border-[#191B22] dark:hover:bg-[#15171E] cursor-pointer ${
                       task.archived ? 'opacity-60' : ''
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       {!activeGrouping && <CompanyMark company={comp} size="xs" />}
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-[#171923] dark:text-[#EEF0F4]">
+                        <p className="truncate text-xs font-medium text-[#14151A] dark:text-[#EDEEF2]">
                           {task.title}
                         </p>
-                        <div className="flex items-center gap-1.5 text-[10px] text-[#7B8396]">
+                        <div className="flex items-center gap-1.5 text-[10px] text-[#8A909E]">
                           <span className="font-mono">{task.code}</span>
                           <span>·</span>
                           <span style={{ color: stMeta.dotColor }} className="font-medium">
                             {stMeta.shortLabel}
                           </span>
+                          {openDeps.length > 0 && (
+                            <span
+                              title={`Waiting on ${openDeps.length} prerequisite${openDeps.length === 1 ? '' : 's'}`}
+                              className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400"
+                            >
+                              · <Link2 className="h-2.5 w-2.5" /> {openDeps.length}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -400,6 +486,37 @@ export function TaskGanttRoadmap({ tasks, onSelectTask }: TaskGanttRoadmapProps)
                   className="pointer-events-none absolute top-0 bottom-0 z-10 w-px bg-[#624CD4]/80"
                   style={{ left: `${(todayIndex + 0.5) * dayWidth}px` }}
                 />
+              )}
+
+              {/* Dependency connector SVG overlay */}
+              {dependencyLines.length > 0 && (
+                <svg
+                  aria-hidden="true"
+                  width={timelineWidth}
+                  height={rowGeometry.totalHeight}
+                  className="pointer-events-none absolute inset-0 z-10 overflow-visible"
+                >
+                  {dependencyLines.map((line) => (
+                    <g key={line.key}>
+                      <path
+                        d={line.d}
+                        fill="none"
+                        stroke={line.blocked ? '#D97706' : '#94A3B8'}
+                        strokeWidth={1.35}
+                        strokeDasharray={line.blocked ? '3 2.5' : undefined}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        opacity={line.blocked ? 0.8 : 0.45}
+                      />
+                      <circle
+                        cx={line.endX}
+                        cy={line.endY}
+                        r={2.5}
+                        fill={line.blocked ? '#D97706' : '#94A3B8'}
+                      />
+                    </g>
+                  ))}
+                </svg>
               )}
 
               {/* Task bars */}

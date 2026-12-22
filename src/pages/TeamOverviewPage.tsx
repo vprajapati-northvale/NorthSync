@@ -2,8 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Check, Clock, X } from 'lucide-react';
 import { Employee } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
-import { ACTION_LABELS, formatDateTime, formatShortDate, isTaskOverdue } from '@/src/lib/utils';
+import { ACTION_LABELS, filterAccessibleTasks, formatDateTime, formatShortDate, isManagerOrDirector, isTaskOverdue } from '@/src/lib/utils';
 import { Avatar, CompanyMark, StatusLabel } from '@/src/components/ui/Primitives';
+import { AccessManagementPanel } from '@/src/components/team/AccessManagementPanel';
 
 interface TeamOverviewPageProps {
   onOpenTask: (taskId: string) => void;
@@ -16,20 +17,25 @@ export function TeamOverviewPage({ onOpenTask }: TeamOverviewPageProps) {
   const [capacityDraft, setCapacityDraft] = useState<string>('40');
   const tz = state.settings.timezone;
 
-  const canManageCapacity = currentUser.permissions.canManageUsers || currentUser.role === 'Director';
+  const canManageCapacity = isManagerOrDirector(currentUser);
 
-  const departments = useMemo(
-    () => Array.from(new Set(state.employees.map((e) => e.department))),
+  const approvedEmployees = useMemo(
+    () => state.employees.filter((e) => e.accessStatus !== 'pending' && e.accessStatus !== 'rejected'),
     [state.employees]
   );
 
+  const departments = useMemo(
+    () => Array.from(new Set(approvedEmployees.map((e) => e.department))),
+    [approvedEmployees]
+  );
+
   const cards = useMemo(() => {
-    const activeTasks = state.tasks.filter((t) => !t.archived);
-    return state.employees
+    const activeTasks = filterAccessibleTasks(state.tasks, currentUser).filter((t) => !t.archived);
+    return approvedEmployees
       .filter((e) => deptFilter === 'all' || e.department === deptFilter)
       .map((emp) => {
         const assigned = activeTasks.filter((t) => t.assignedToId === emp.id);
-        const workingOn = assigned.filter((t) => t.status === 'in_progress');
+        const workingOn = assigned.filter((t) => t.status === 'in_progress' || t.status === 'content_writing');
         const pending = assigned.filter((t) => t.status === 'pending' || t.status === 'briefing' || t.status === 'changes_required');
         const upcoming = assigned.filter((t) => t.status !== 'completed' && !isTaskOverdue(t, tz));
         const awaitingApproval = activeTasks.filter(
@@ -65,7 +71,7 @@ export function TeamOverviewPage({ onOpenTask }: TeamOverviewPageProps) {
           capacityState,
         };
       });
-  }, [state.employees, state.tasks, deptFilter, tz]);
+  }, [approvedEmployees, state.tasks, currentUser, deptFilter, tz]);
 
   const overloadedCount = cards.filter((c) => c.capacityState === 'overloaded').length;
   const nearCapacityCount = cards.filter((c) => c.capacityState === 'near').length;
@@ -89,31 +95,33 @@ export function TeamOverviewPage({ onOpenTask }: TeamOverviewPageProps) {
   };
 
   return (
-    <div className="mx-auto max-w-[1400px] space-y-5 p-4 lg:p-6">
+    <div className="mx-auto max-w-[1360px] space-y-6 px-4 py-6 lg:px-8">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="font-display text-xl font-bold text-[#171923] dark:text-[#EEF0F4]">Team Overview</h2>
-          <p className="mt-0.5 text-xs text-[#647087] dark:text-[#9AA3B5]">
-            Workload transparency and weekly capacity across companies and departments.
+          <h2 className="font-display text-xl font-semibold tracking-tight text-[#14151A] dark:text-[#EDEEF2]">
+            Team
+          </h2>
+          <p className="mt-1 text-xs text-[#8A909E]">
+            Workload transparency, access approvals, and company CA/CS assignments.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {overloadedCount > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300 tabular-nums">
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 dark:text-red-400 tabular-nums">
               <AlertTriangle className="h-3.5 w-3.5" />
               {overloadedCount} overloaded
             </span>
           )}
           {nearCapacityCount > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300 tabular-nums">
+            <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400 tabular-nums">
               {nearCapacityCount} near capacity
             </span>
           )}
           <select
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value)}
-            className="rounded-lg border border-[#E6E7EF] bg-white px-3 py-2 text-xs text-[#171923] focus:border-[#7661E2] focus:outline-none dark:border-[#262B3A] dark:bg-[#151821] dark:text-[#EEF0F4]"
+            className="rounded-lg border border-[#ECEEF2] bg-white px-3 py-1.5 text-xs text-[#14151A] focus:border-[#624CD4] focus:outline-none dark:border-[#1F222C] dark:bg-[#111216] dark:text-[#EDEEF2]"
           >
             <option value="all">All departments</option>
             {departments.map((d) => (
@@ -124,6 +132,9 @@ export function TeamOverviewPage({ onOpenTask }: TeamOverviewPageProps) {
           </select>
         </div>
       </div>
+
+      {/* Access Lounge approvals & Company CA/CS Assignments (Managers/Directors only) */}
+      <AccessManagementPanel showMatrix />
 
       {/* Employee Cards Grid */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -158,10 +169,10 @@ export function TeamOverviewPage({ onOpenTask }: TeamOverviewPageProps) {
               <button
                 key={emp.id}
                 onClick={() => handleOpenEmp(emp)}
-                className={`flex flex-col justify-between rounded-xl border bg-white p-4 text-left transition-all hover:shadow-sm dark:bg-[#151821] cursor-pointer ${
+                className={`flex flex-col justify-between rounded-xl border bg-white p-4 text-left transition-colors dark:bg-[#111216] cursor-pointer ${
                   capacityState === 'overloaded'
-                    ? 'border-red-200 hover:border-red-300 dark:border-red-500/35 dark:hover:border-red-500/55'
-                    : 'border-[#E6E7EF] hover:border-[#C5C9DE] dark:border-[#242938] dark:hover:border-[#3A4258]'
+                    ? 'border-red-200 hover:border-red-300 dark:border-red-500/30 dark:hover:border-red-500/50'
+                    : 'border-[#ECEEF2] hover:border-[#D2D6E2] dark:border-[#1B1D24] dark:hover:border-[#2A2E3A]'
                 }`}
               >
                 <div className="w-full">
@@ -341,7 +352,7 @@ export function TeamOverviewPage({ onOpenTask }: TeamOverviewPageProps) {
                     <button
                       type="button"
                       onClick={handleSaveCapacity}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#624CD4] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#533FC0] cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#14151A] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#23252E] dark:bg-[#EDEEF2] dark:text-[#111216] cursor-pointer"
                     >
                       <Check className="h-3.5 w-3.5" />
                       Save

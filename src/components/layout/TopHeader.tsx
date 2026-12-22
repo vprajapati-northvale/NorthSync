@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Command, Database, Menu, Moon, Pause, Play, Plus, Search, Square, Sun } from 'lucide-react';
+import { Bell, Command, Menu, Moon, Pause, Play, Plus, Search, Square, Sun } from 'lucide-react';
 import { NavPage } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
 import { formatTimerSeconds } from '@/src/lib/utils';
@@ -67,7 +67,7 @@ export function TopHeader({
   const title = activePage === 'company' && activeCompanyName ? activeCompanyName : PAGE_TITLES[activePage];
 
   return (
-    <header className="sticky top-0 z-30 flex h-15 items-center justify-between gap-4 border-b border-[#E6E7EF] bg-white/90 px-4 backdrop-blur-md lg:px-6 dark:border-[#222634] dark:bg-[#11131A]/90">
+    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-[#ECEEF2] bg-[#FAFAFB]/90 px-4 backdrop-blur-md lg:px-8 dark:border-[#1B1D24] dark:bg-[#0C0D10]/90">
       {/* Left: Hamburger + Title */}
       <div className="flex items-center gap-3 min-w-0">
         <button
@@ -108,7 +108,7 @@ export function TopHeader({
             value={globalSearch}
             onChange={(e) => onGlobalSearchChange(e.target.value)}
             placeholder="Search tasks, codes, teams..."
-            className="w-full rounded-lg border border-[#E6E7EF] bg-[#F7F8FB] py-1.5 pl-8 pr-3 text-xs text-[#171923] placeholder:text-[#8C95A8] transition-colors focus:border-[#7661E2] focus:bg-white focus:outline-none dark:border-[#262B3A] dark:bg-[#171A24] dark:text-[#EEF0F4] dark:focus:bg-[#1C202D]"
+            className="w-full rounded-lg border border-[#E6E8EE] bg-white py-1.5 pl-8 pr-3 text-xs text-[#14151A] placeholder:text-[#9AA0B0] transition-colors focus:border-[#624CD4]/60 focus:outline-none dark:border-[#1F222C] dark:bg-[#13151B] dark:text-[#EDEEF2]"
           />
         </div>
 
@@ -160,23 +160,24 @@ export function TopHeader({
           </div>
         )}
 
-        {/* Clear Live Firestore / Demo Mode indicator */}
+        {/* Quiet Live / Demo sync indicator */}
         {isLiveMode ? (
           <button
             onClick={() => onNavigate('settings')}
-            title="Synced live with Cloud Firestore and Google Sign-In."
-            className="hidden xl:inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/90 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800 transition-colors hover:bg-emerald-100 whitespace-nowrap dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300 cursor-pointer"
+            title="Synced live with Cloud Firestore."
+            className="hidden xl:inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-[#6B7280] transition-colors hover:text-[#14151A] whitespace-nowrap dark:text-[#8E95A8] dark:hover:text-[#EDEEF2] cursor-pointer"
           >
-            <Database className="h-3 w-3" />
-            Live · Firestore
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+            Live
           </button>
         ) : (
           <button
             onClick={() => onNavigate('settings')}
-            title="Running locally with realistic sample data. Sign in via Settings to connect live Cloud Firestore."
-            className="hidden xl:inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/90 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 transition-colors hover:bg-amber-100 whitespace-nowrap dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300 cursor-pointer"
+            title="Running locally in Demo Mode. Sign in via Settings to connect live Cloud Firestore."
+            className="hidden xl:inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-[#6B7280] transition-colors hover:text-[#14151A] whitespace-nowrap dark:text-[#8E95A8] dark:hover:text-[#EDEEF2] cursor-pointer"
           >
-            Sample Data · Demo Mode
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+            Demo
           </button>
         )}
 
@@ -208,7 +209,7 @@ export function TopHeader({
         <button
           onClick={onOpenNewTask}
           aria-label="Add task"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#624CD4] px-2.5 sm:px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#533FC0] whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-[#14151A] px-2.5 sm:px-3.5 text-xs font-medium text-white transition-opacity hover:opacity-90 whitespace-nowrap shrink-0 dark:bg-[#EDEEF2] dark:text-[#0C0D10] cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Add task</span>

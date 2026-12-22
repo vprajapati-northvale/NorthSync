@@ -146,16 +146,16 @@ export function EmptyState({
   onAction?: () => void;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#E2E4ED] bg-white/60 px-6 py-12 text-center dark:border-[#262B3A] dark:bg-[#151821]/60">
-      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-[#F4F2FE] text-[#624CD4] dark:bg-[#7661E2]/15 dark:text-[#B7A9FA]">
-        <Icon className="h-5 w-5" />
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#E4E6EC] bg-white/70 px-6 py-14 text-center dark:border-[#23252E] dark:bg-[#111216]/70">
+      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[#F3F4F6] text-[#5B606E] dark:bg-[#1C1E26] dark:text-[#9CA3B5]">
+        <Icon className="h-4.5 w-4.5" />
       </div>
-      <h3 className="text-sm font-semibold text-[#171923] dark:text-[#EEF0F4]">{title}</h3>
-      <p className="mt-1 max-w-sm text-xs leading-relaxed text-[#647087] dark:text-[#9AA3B5]">{description}</p>
+      <h3 className="text-sm font-semibold text-[#14151A] dark:text-[#EDEEF2]">{title}</h3>
+      <p className="mt-1 max-w-sm text-xs leading-relaxed text-[#6B7280] dark:text-[#8B92A5]">{description}</p>
       {actionLabel && onAction && (
         <button
           onClick={onAction}
-          className="mt-4 rounded-lg bg-[#624CD4] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#533FC0] cursor-pointer"
+          className="mt-4 rounded-lg bg-[#14151A] px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 dark:bg-[#EDEEF2] dark:text-[#0C0D10] cursor-pointer"
         >
           {actionLabel}
         </button>
@@ -178,12 +178,12 @@ export function ToastContainer({ toasts, onDismiss }: { toasts: ToastMessage[]; 
         return (
           <div
             key={t.id}
-            className="pointer-events-auto flex items-start gap-3 rounded-xl border border-[#E6E7EF] bg-white px-4 py-3 shadow-lg shadow-slate-900/5 dark:border-[#2A3042] dark:bg-[#1A1E29]"
+            className="pointer-events-auto flex items-start gap-3 rounded-xl border border-[#E8EAF0] bg-white px-4 py-3 shadow-sm dark:border-[#23252E] dark:bg-[#14151B]"
           >
             {iconMap[t.variant]}
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold text-[#171923] dark:text-[#EEF0F4]">{t.title}</p>
-              {t.description && <p className="mt-0.5 text-[11px] text-[#647087] dark:text-[#9AA3B5]">{t.description}</p>}
+              <p className="text-xs font-medium text-[#14151A] dark:text-[#EDEEF2]">{t.title}</p>
+              {t.description && <p className="mt-0.5 text-[11px] text-[#6B7280] dark:text-[#8B92A5]">{t.description}</p>}
             </div>
             <button
               onClick={() => onDismiss(t.id)}

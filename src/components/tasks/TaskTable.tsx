@@ -83,10 +83,10 @@ export function TaskTable({ tasks, onSelectTask, onCreateTask }: TaskTableProps)
   }
 
   return (
-    <div className="rounded-xl border border-[#E6E7EF] bg-white overflow-hidden dark:border-[#242938] dark:bg-[#151821]">
-      <div className="flex items-center justify-between border-b border-[#F0F1F6] px-4 py-2.5 dark:border-[#212533]">
-        <p className="text-xs font-medium text-[#647087] tabular-nums dark:text-[#9AA3B5]">
-          Showing <span className="font-semibold text-[#171923] dark:text-[#EEF0F4]">{tasks.length}</span> tasks
+    <div className="overflow-hidden rounded-xl border border-[#ECEEF2] bg-white dark:border-[#1B1D24] dark:bg-[#111216]">
+      <div className="flex items-center justify-between border-b border-[#ECEEF2] px-4 py-2.5 dark:border-[#1B1D24]">
+        <p className="text-xs font-medium text-[#8A909E] tabular-nums">
+          Showing <span className="font-semibold text-[#14151A] dark:text-[#EDEEF2]">{tasks.length}</span> tasks
         </p>
         <label className="flex items-center gap-2 text-xs text-[#647087] cursor-pointer dark:text-[#9AA3B5]">
           <input
@@ -101,13 +101,13 @@ export function TaskTable({ tasks, onSelectTask, onCreateTask }: TaskTableProps)
 
       {/* Bulk Edit Toolbar */}
       {validSelected.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#D3CCF8] bg-[#F4F2FE] px-4 py-2.5 dark:border-[#7661E2]/40 dark:bg-[#7661E2]/15">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#4F3BB8] dark:text-[#CFC6FD]">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#ECEEF2] bg-[#FAFAFB] px-4 py-2.5 dark:border-[#1B1D24] dark:bg-[#0E0F13]">
+          <div className="flex items-center gap-2 text-xs font-medium text-[#14151A] dark:text-[#EDEEF2]">
             <span className="tabular-nums">{validSelected.length} selected</span>
             <button
               type="button"
               onClick={() => setSelectedIds([])}
-              className="rounded p-0.5 hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer"
+              className="rounded p-0.5 text-[#8A909E] hover:text-[#14151A] dark:hover:text-[#EDEEF2] cursor-pointer"
               aria-label="Clear selection"
             >
               <X className="h-3.5 w-3.5" />
@@ -118,7 +118,7 @@ export function TaskTable({ tasks, onSelectTask, onCreateTask }: TaskTableProps)
             <select
               value={bulkStatus}
               onChange={(e) => setBulkStatus(e.target.value as TaskStatus | '')}
-              className="rounded-lg border border-[#D7CFFA] bg-white px-2 py-1 text-[11px] font-medium dark:border-[#2A3042] dark:bg-[#1C202D]"
+              className="rounded-lg border border-[#ECEEF2] bg-white px-2 py-1 text-[11px] font-medium dark:border-[#1F222C] dark:bg-[#111216]"
             >
               <option value="">Set status...</option>
               {STATUS_ORDER.map((s) => (
@@ -129,7 +129,7 @@ export function TaskTable({ tasks, onSelectTask, onCreateTask }: TaskTableProps)
             <select
               value={bulkPriority}
               onChange={(e) => setBulkPriority(e.target.value as TaskPriority | '')}
-              className="rounded-lg border border-[#D7CFFA] bg-white px-2 py-1 text-[11px] font-medium dark:border-[#2A3042] dark:bg-[#1C202D]"
+              className="rounded-lg border border-[#ECEEF2] bg-white px-2 py-1 text-[11px] font-medium dark:border-[#1F222C] dark:bg-[#111216]"
             >
               <option value="">Set priority...</option>
               <option value="low">Low</option>
@@ -141,7 +141,7 @@ export function TaskTable({ tasks, onSelectTask, onCreateTask }: TaskTableProps)
             <select
               value={bulkAssignee}
               onChange={(e) => setBulkAssignee(e.target.value)}
-              className="rounded-lg border border-[#D7CFFA] bg-white px-2 py-1 text-[11px] font-medium dark:border-[#2A3042] dark:bg-[#1C202D]"
+              className="rounded-lg border border-[#ECEEF2] bg-white px-2 py-1 text-[11px] font-medium dark:border-[#1F222C] dark:bg-[#111216]"
             >
               <option value="">Reassign to...</option>
               {state.employees.map((e) => (
@@ -153,7 +153,7 @@ export function TaskTable({ tasks, onSelectTask, onCreateTask }: TaskTableProps)
               type="button"
               disabled={!bulkStatus && !bulkPriority && !bulkAssignee}
               onClick={applyBulkEdit}
-              className="rounded-lg bg-[#624CD4] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#533FC0] disabled:opacity-40 cursor-pointer"
+              className="rounded-lg bg-[#14151A] px-3 py-1 text-[11px] font-medium text-white hover:bg-[#23252E] disabled:opacity-40 dark:bg-[#EDEEF2] dark:text-[#111216] cursor-pointer"
             >
               Apply
             </button>
@@ -164,7 +164,7 @@ export function TaskTable({ tasks, onSelectTask, onCreateTask }: TaskTableProps)
                 bulkUpdateTasks(validSelected, { archived: true });
                 setSelectedIds([]);
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-300 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#ECEEF2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4B5565] hover:text-[#14151A] dark:border-[#1F222C] dark:bg-[#111216] dark:text-[#CBD5E1] cursor-pointer"
             >
               <Archive className="h-3 w-3" /> Archive
             </button>
@@ -175,7 +175,7 @@ export function TaskTable({ tasks, onSelectTask, onCreateTask }: TaskTableProps)
       <div className="custom-scrollbar overflow-x-auto">
         <table className="w-full min-w-[860px] text-left border-collapse">
           <thead>
-            <tr className="border-b border-[#ECEEF4] bg-[#FAFBFD] text-[11px] font-medium text-[#6E778B] dark:border-[#212533] dark:bg-[#181B25] dark:text-[#8E96AA]">
+            <tr className="border-b border-[#ECEEF2] bg-[#FAFAFB] text-[11px] font-medium text-[#8A909E] dark:border-[#1B1D24] dark:bg-[#0C0D10]">
               <th className="py-2.5 pl-4 pr-1 w-9">
                 <input
                   type="checkbox"

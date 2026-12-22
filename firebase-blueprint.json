@@ -150,6 +150,22 @@
         "weeklyCapacityHours": {
           "type": "number"
         },
+        "accessStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "requestNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "requestedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "approvedById": {
+          "type": "string",
+          "maxLength": 128
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -373,7 +389,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["briefing", "pending", "in_progress", "under_review", "changes_required", "final_approval_pending", "approved", "completed", "on_hold"]
+          "enum": ["briefing", "pending", "content_writing", "in_progress", "under_review", "changes_required", "final_approval_pending", "approved", "completed", "on_hold"]
         },
         "priority": {
           "type": "string",
@@ -398,6 +414,10 @@
         },
         "archived": {
           "type": "boolean"
+        },
+        "dependsOnTaskIds": {
+          "type": "array",
+          "description": "Bounded list of prerequisite task IDs that should finish before this task (max 20)."
         },
         "archivedAt": {
           "type": "string",

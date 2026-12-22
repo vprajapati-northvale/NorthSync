@@ -1,5 +1,6 @@
 export type UserRole =
   | 'Director'
+  | 'Manager'
   | 'Administrator'
   | 'Chartered Accountant (CA)'
   | 'Company Secretary (CS)'
@@ -12,9 +13,12 @@ export type UserRole =
   | 'Video Editor'
   | 'Operations Associate';
 
+export type AccessStatus = 'pending' | 'approved' | 'rejected';
+
 export type TaskStatus =
   | 'briefing'
   | 'pending'
+  | 'content_writing'
   | 'in_progress'
   | 'under_review'
   | 'changes_required'
@@ -90,6 +94,10 @@ export interface Employee {
   };
   weeklyCapacityHours?: number;
   timezone?: string;
+  accessStatus?: AccessStatus;
+  requestNote?: string;
+  requestedAt?: string;
+  approvedById?: string;
 }
 
 export interface SubtaskComment {
@@ -224,6 +232,7 @@ export interface Task {
   socialMedia?: SocialMediaFields;
   isBlocked?: boolean;
   blockerNote?: string;
+  dependsOnTaskIds?: string[];
   completedAt?: string;
   archived?: boolean;
   archivedAt?: string;
@@ -264,6 +273,7 @@ export type ActivityAction =
   | 'status_changed'
   | 'approval_requested'
   | 'approval_nudged'
+  | 'approval_escalated'
   | 'design_approved'
   | 'task_approved'
   | 'changes_requested'

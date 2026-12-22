@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, BellRing, CheckCircle2, ClipboardCheck, RotateCcw } from 'lucide-react';
+import { AlertCircle, BellRing, CheckCircle2, ClipboardCheck, Clock, RotateCcw, ShieldAlert } from 'lucide-react';
 import { useStore } from '@/src/context/StoreContext';
-import { formatDateTime, formatShortDate } from '@/src/lib/utils';
+import { filterAccessibleTasks, formatDateTime, formatShortDate, getHoursInStage } from '@/src/lib/utils';
 import { Avatar, CompanyMark, EmptyState, PrioritySignal, StatusLabel } from '@/src/components/ui/Primitives';
 
 interface ApprovalsPageProps {
@@ -18,15 +18,17 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
     bulkApproveTasks,
     bulkRequestChangesTasks,
     nudgeTaskReviewer,
+    escalateOverdueApprovals,
   } = useStore();
   const [tab, setTab] = useState<'awaiting_me' | 'submitted' | 'approved' | 'changes'>('awaiting_me');
   const [comments, setComments] = useState<Record<string, string>>({});
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkComment, setBulkComment] = useState('');
   const tz = state.settings.timezone;
+  const slaHours = Math.max(1, state.settings.stalledApprovalHours || 24);
 
   const queues = useMemo(() => {
-    const active = state.tasks.filter((t) => !t.archived);
+    const active = filterAccessibleTasks(state.tasks, currentUser).filter((t) => !t.archived);
     const awaitingMe = active.filter(
       (t) =>
         (t.status === 'under_review' || t.status === 'final_approval_pending') &&
@@ -43,8 +45,13 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
     const changes = active.filter(
       (t) => t.status === 'changes_required' || t.approvalStatus === 'changes_requested'
     );
-    return { awaitingMe, submitted, approved, changes };
-  }, [state.tasks, currentUser]);
+    const breachedCount = active.filter(
+      (t) =>
+        (t.status === 'under_review' || t.status === 'final_approval_pending') &&
+        getHoursInStage(t.stageEnteredAt) >= slaHours
+    ).length;
+    return { awaitingMe, submitted, approved, changes, breachedCount };
+  }, [state.tasks, currentUser, slaHours]);
 
   const activeList =
     tab === 'awaiting_me'
@@ -108,54 +115,78 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
   };
 
   return (
-    <div className="mx-auto max-w-[1280px] space-y-5 p-4 lg:p-6">
-      <div>
-        <h2 className="font-display text-xl font-bold text-[#171923] dark:text-[#EEF0F4]">Approvals Centre</h2>
-        <p className="mt-0.5 text-xs text-[#647087] dark:text-[#9AA3B5]">
-          Tasks marked with mandatory approval cannot be completed until signed off. Material edits after approval automatically trigger re-review.
-        </p>
+    <div className="mx-auto max-w-[1200px] space-y-6 px-4 py-6 lg:px-8">
+      {/* Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="font-display text-xl font-semibold tracking-tight text-[#14151A] dark:text-[#EDEEF2]">
+            Approvals
+          </h2>
+          <p className="mt-1 text-xs text-[#8A909E]">
+            SLA target: {slaHours}h per review · Overdue reviews automatically alert reviewers and Directors.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => escalateOverdueApprovals({ silent: false })}
+          className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-[#ECEEF2] bg-white px-3 py-1.5 text-xs font-medium text-[#14151A] transition-colors hover:bg-[#F5F6F8] dark:border-[#1F222C] dark:bg-[#111216] dark:text-[#EDEEF2] dark:hover:bg-[#181A22] cursor-pointer"
+        >
+          <ShieldAlert className={`h-3.5 w-3.5 ${queues.breachedCount > 0 ? 'text-red-500' : 'text-[#8A909E]'}`} />
+          <span>Run SLA escalation</span>
+          {queues.breachedCount > 0 && (
+            <span className="ml-0.5 font-mono text-[11px] font-semibold text-red-600 dark:text-red-400 tabular-nums">
+              {queues.breachedCount}
+            </span>
+          )}
+        </button>
       </div>
 
-      {/* Tabs */}
-      <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[#EEF0F5] p-1 w-fit dark:bg-[#191D28]">
+      {/* Underline tabs */}
+      <div className="flex flex-wrap items-center gap-5 border-b border-[#ECEEF2] dark:border-[#1B1D24]">
         {[
-          { id: 'awaiting_me', label: 'Awaiting my approval', count: queues.awaitingMe.length },
-          { id: 'submitted', label: 'Submitted for approval', count: queues.submitted.length },
+          { id: 'awaiting_me', label: 'Awaiting my review', count: queues.awaitingMe.length },
+          { id: 'submitted', label: 'Submitted', count: queues.submitted.length },
           { id: 'approved', label: 'Approved', count: queues.approved.length },
           { id: 'changes', label: 'Changes requested', count: queues.changes.length },
-        ].map((t) => (
-          <button
-            key={t.id}
-            onClick={() => {
-              setTab(t.id as typeof tab);
-              setSelectedIds([]);
-            }}
-            className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-              tab === t.id
-                ? 'bg-white text-[#171923] shadow-xs dark:bg-[#252A39] dark:text-[#EEF0F4]'
-                : 'text-[#606A7E] hover:text-[#171923] dark:text-[#96A0B5]'
-            }`}
-          >
-            {t.label} <span className="ml-1 tabular-nums opacity-70">({t.count})</span>
-          </button>
-        ))}
+        ].map((t) => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              onClick={() => {
+                setTab(t.id as typeof tab);
+                setSelectedIds([]);
+              }}
+              className={`relative pb-2.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                active
+                  ? 'text-[#14151A] dark:text-[#EDEEF2]'
+                  : 'text-[#8A909E] hover:text-[#14151A] dark:hover:text-[#EDEEF2]'
+              }`}
+            >
+              {t.label}{' '}
+              <span className="ml-1 font-mono text-[11px] text-[#8A909E] tabular-nums">{t.count}</span>
+              {active && <span className="absolute inset-x-0 bottom-0 h-[1.5px] bg-[#14151A] dark:bg-[#EDEEF2]" />}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Bulk approve & request changes bar */}
+      {/* Bulk actions bar */}
       {selectableIds.length > 0 && (
-        <div className="flex flex-col gap-3 rounded-xl border border-[#E6E7EF] bg-white p-3.5 lg:flex-row lg:items-center lg:justify-between dark:border-[#242938] dark:bg-[#151821]">
+        <div className="flex flex-col gap-3 rounded-xl border border-[#ECEEF2] bg-white px-4 py-3 lg:flex-row lg:items-center lg:justify-between dark:border-[#1B1D24] dark:bg-[#111216]">
           <div className="flex items-center gap-3">
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#171923] dark:text-[#EEF0F4] cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-[#14151A] dark:text-[#EDEEF2] cursor-pointer">
               <input
                 type="checkbox"
                 checked={allSelected}
                 onChange={toggleSelectAll}
-                className="h-4 w-4 rounded border-[#CBD5E1] text-[#624CD4] focus:ring-[#7661E2]"
+                className="h-3.5 w-3.5 rounded border-[#CBD5E1] text-[#14151A] focus:ring-[#624CD4]"
               />
-              <span>Select all pending ({selectableIds.length})</span>
+              <span>Select all ({selectableIds.length})</span>
             </label>
             {validSelectedIds.length > 0 && (
-              <span className="text-xs font-medium text-[#624CD4] tabular-nums dark:text-[#B7A9FA]">
+              <span className="font-mono text-[11px] text-[#624CD4] tabular-nums dark:text-[#A99BFF]">
                 {validSelectedIds.length} selected
               </span>
             )}
@@ -167,15 +198,15 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
               value={bulkComment}
               onChange={(e) => setBulkComment(e.target.value)}
               disabled={validSelectedIds.length === 0}
-              placeholder="Note or change feedback applied to selected reviews..."
-              className="flex-1 rounded-lg border border-[#E6E7EF] bg-[#FAFBFD] px-3 py-1.5 text-xs focus:border-[#7661E2] focus:bg-white focus:outline-none disabled:opacity-50 dark:border-[#2A3042] dark:bg-[#1C202D] dark:text-[#EEF0F4]"
+              placeholder="Note applied to selected reviews..."
+              className="flex-1 rounded-lg border border-[#ECEEF2] bg-[#FAFAFB] px-3 py-1.5 text-xs focus:border-[#624CD4] focus:bg-white focus:outline-none disabled:opacity-50 dark:border-[#1F222C] dark:bg-[#0C0D10] dark:text-[#EDEEF2]"
             />
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleBulkRequestChanges}
                 disabled={validSelectedIds.length === 0}
-                className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-40 whitespace-nowrap dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300 cursor-pointer"
+                className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg border border-[#ECEEF2] bg-white px-3 py-1.5 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-40 whitespace-nowrap dark:border-[#1F222C] dark:bg-[#111216] dark:text-red-400 dark:hover:bg-red-500/10 cursor-pointer"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Request changes
@@ -184,7 +215,7 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
                 type="button"
                 onClick={handleBulkApprove}
                 disabled={validSelectedIds.length === 0}
-                className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-40 whitespace-nowrap cursor-pointer"
+                className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg bg-[#14151A] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#23252E] disabled:opacity-40 whitespace-nowrap dark:bg-[#EDEEF2] dark:text-[#111216] dark:hover:bg-white cursor-pointer"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 Approve selected ({validSelectedIds.length})
@@ -197,11 +228,11 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
       {activeList.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}
-          title="No items in this approval queue"
-          description="When teammates submit content, designs, websites, or compliance filings for review, they will appear here with full audit context."
+          title="No items in this queue"
+          description="Submitted content, designs, websites, and compliance filings awaiting review will appear here."
         />
       ) : (
-        <div className="space-y-3.5">
+        <div className="divide-y divide-[#ECEEF2] overflow-hidden rounded-xl border border-[#ECEEF2] bg-white dark:divide-[#1B1D24] dark:border-[#1B1D24] dark:bg-[#111216]">
           {activeList.map((task) => {
             const comp = getCompany(task.companyId);
             const owner = getEmployee(task.assignedToId);
@@ -214,13 +245,15 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
             const showActionBar = isPendingApproval && canDecide;
             const isSelected = validSelectedIds.includes(task.id);
 
+            const hrsInStage = getHoursInStage(task.stageEnteredAt);
+            const slaBreached = isPendingApproval && hrsInStage >= slaHours;
+            const slaDelta = Math.round(Math.abs(hrsInStage - slaHours));
+
             return (
               <div
                 key={task.id}
-                className={`rounded-xl border bg-white p-5 transition-colors dark:bg-[#151821] ${
-                  isSelected
-                    ? 'border-[#7661E2] bg-[#FAF9FF] dark:border-[#7661E2]/70 dark:bg-[#191B29]'
-                    : 'border-[#E6E7EF] dark:border-[#242938]'
+                className={`p-5 transition-colors ${
+                  isSelected ? 'bg-[#F8F7FE] dark:bg-[#161522]' : ''
                 }`}
               >
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -231,11 +264,11 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
                         checked={isSelected}
                         onChange={() => toggleSelect(task.id)}
                         aria-label={`Select ${task.title}`}
-                        className="mt-1 h-4 w-4 shrink-0 rounded border-[#CBD5E1] text-[#624CD4] focus:ring-[#7661E2] cursor-pointer"
+                        className="mt-1 h-3.5 w-3.5 shrink-0 rounded border-[#CBD5E1] text-[#14151A] focus:ring-[#624CD4] cursor-pointer"
                       />
                     )}
                     <div className="space-y-1.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#7B8396]">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#8A909E]">
                         <CompanyMark company={comp} size="xs" />
                         <span className="font-medium text-[#4B5565] dark:text-[#CBD5E1]">{comp?.name}</span>
                         <span>·</span>
@@ -245,8 +278,8 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
                         {task.materiallyChangedSinceApproval && (
                           <>
                             <span>·</span>
-                            <span className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
-                              <AlertCircle className="h-3 w-3" /> Materially edited since approval
+                            <span className="inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400">
+                              <AlertCircle className="h-3 w-3" /> Edited since approval
                             </span>
                           </>
                         )}
@@ -254,39 +287,58 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
 
                       <button
                         onClick={() => onOpenTask(task.id)}
-                        className="text-left font-display text-[15px] font-bold text-[#171923] hover:text-[#624CD4] dark:text-[#EEF0F4] cursor-pointer"
+                        className="text-left font-display text-[15px] font-semibold text-[#14151A] hover:text-[#624CD4] dark:text-[#EDEEF2] cursor-pointer"
                       >
                         {task.title}
                       </button>
 
-                      <p className="text-xs leading-relaxed text-[#647087] dark:text-[#9AA3B5] line-clamp-2">
+                      <p className="text-xs leading-relaxed text-[#6B7280] dark:text-[#8E95A5] line-clamp-2">
                         {task.briefing}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex sm:flex-col items-center sm:items-end gap-2 shrink-0">
+                  <div className="flex sm:flex-col items-center sm:items-end gap-1.5 shrink-0">
                     <StatusLabel status={task.status} />
-                    <PrioritySignal priority={task.priority} />
-                    <span className="text-[11px] text-[#7B8396] tabular-nums">Due {formatShortDate(task.deadline)}</span>
+                    <div className="flex items-center gap-2">
+                      <PrioritySignal priority={task.priority} />
+                      <span className="text-[11px] text-[#8A909E] tabular-nums">Due {formatShortDate(task.deadline)}</span>
+                    </div>
+                    {isPendingApproval && (
+                      <span
+                        className={`inline-flex items-center gap-1 text-[11px] font-medium tabular-nums ${
+                          slaBreached
+                            ? 'text-red-600 dark:text-red-400'
+                            : 'text-[#8A909E]'
+                        }`}
+                      >
+                        <Clock className="h-3 w-3" />
+                        {slaBreached
+                          ? `SLA breached · ${Math.max(1, slaDelta)}h overdue`
+                          : `${slaDelta}h left in SLA`}
+                      </span>
+                    )}
                   </div>
                 </div>
 
-                {/* Metadata chain */}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#F1F2F7] pt-3 text-xs text-[#647087] dark:border-[#212533] dark:text-[#9AA3B5]">
+                {/* Accountability chain */}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B7280] dark:text-[#8E95A5]">
                   <div className="flex flex-wrap items-center gap-4">
                     <span className="inline-flex items-center gap-1.5">
                       <Avatar employee={requester} size="xs" />
-                      Requested by <strong className="font-medium text-[#171923] dark:text-[#EEF0F4]">{requester?.name}</strong>
+                      <span className="text-[#8A909E]">By</span>{' '}
+                      <span className="font-medium text-[#14151A] dark:text-[#EDEEF2]">{requester?.name}</span>
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <Avatar employee={owner} size="xs" />
-                      Submitted by <strong className="font-medium text-[#171923] dark:text-[#EEF0F4]">{owner?.name}</strong>
+                      <span className="text-[#8A909E]">Submitted</span>{' '}
+                      <span className="font-medium text-[#14151A] dark:text-[#EDEEF2]">{owner?.name}</span>
                     </span>
                     {reviewer && (
                       <span className="inline-flex items-center gap-1.5">
                         <Avatar employee={reviewer} size="xs" />
-                        Reviewer: <strong className="font-medium text-[#171923] dark:text-[#EEF0F4]">{reviewer?.name}</strong>
+                        <span className="text-[#8A909E]">Reviewer</span>{' '}
+                        <span className="font-medium text-[#14151A] dark:text-[#EDEEF2]">{reviewer?.name}</span>
                       </span>
                     )}
                   </div>
@@ -295,17 +347,17 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
                     <button
                       type="button"
                       onClick={() => nudgeTaskReviewer(task.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#ECEEF2] bg-[#FAFAFB] px-2.5 py-1 text-[11px] font-medium text-[#4B5565] transition-colors hover:text-[#14151A] dark:border-[#1F222C] dark:bg-[#161820] dark:text-[#CBD5E1] cursor-pointer"
                     >
                       <BellRing className="h-3 w-3" />
-                      Nudge reviewer
+                      Nudge
                     </button>
                   )}
                 </div>
 
                 {/* Prior approval history */}
                 {task.approvalHistory.length > 0 && (
-                  <div className="mt-3 space-y-1.5 rounded-lg bg-[#FAFBFD] p-3 dark:bg-[#191D28]">
+                  <div className="mt-3 space-y-1.5 border-l-2 border-[#ECEEF2] pl-3 dark:border-[#1F222C]">
                     {task.approvalHistory.slice(0, 2).map((rec) => {
                       const appEmp = getEmployee(rec.approverId);
                       return (
@@ -317,16 +369,16 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
                               <RotateCcw className="h-3.5 w-3.5 shrink-0 text-red-500 mt-0.5" />
                             )}
                             <div>
-                              <span className="font-semibold text-[#171923] dark:text-[#EEF0F4]">{appEmp?.name}</span>{' '}
-                              <span className="text-[#647087]">
+                              <span className="font-medium text-[#14151A] dark:text-[#EDEEF2]">{appEmp?.name}</span>{' '}
+                              <span className="text-[#8A909E]">
                                 {rec.decision === 'approved' ? 'approved' : 'requested changes on'} {rec.stage}
                               </span>
                               {rec.comment && (
-                                <p className="mt-0.5 italic text-[#4B5565] dark:text-[#CBD5E1]">&ldquo;{rec.comment}&rdquo;</p>
+                                <p className="mt-0.5 italic text-[#6B7280] dark:text-[#9CA3B2]">&ldquo;{rec.comment}&rdquo;</p>
                               )}
                             </div>
                           </div>
-                          <span className="shrink-0 text-[#8B93A7] tabular-nums">{formatDateTime(rec.timestamp, tz)}</span>
+                          <span className="shrink-0 text-[#8A909E] tabular-nums">{formatDateTime(rec.timestamp, tz)}</span>
                         </div>
                       );
                     })}
@@ -335,24 +387,24 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
 
                 {/* Decision actions */}
                 {showActionBar && (
-                  <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                  <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
                     <input
                       type="text"
                       value={comments[task.id] || ''}
                       onChange={(e) => setComments((prev) => ({ ...prev, [task.id]: e.target.value }))}
-                      placeholder="Optional approval note or change feedback..."
-                      className="flex-1 rounded-lg border border-[#E6E7EF] bg-[#FAFBFD] px-3 py-2 text-xs focus:border-[#7661E2] focus:bg-white focus:outline-none dark:border-[#2A3042] dark:bg-[#1C202D] dark:text-[#EEF0F4]"
+                      placeholder="Optional note or change feedback..."
+                      className="flex-1 rounded-lg border border-[#ECEEF2] bg-[#FAFAFB] px-3 py-1.5 text-xs focus:border-[#624CD4] focus:bg-white focus:outline-none dark:border-[#1F222C] dark:bg-[#0C0D10] dark:text-[#EDEEF2]"
                     />
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         onClick={() => handleDecision(task.id, 'changes_requested')}
-                        className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300 cursor-pointer"
+                        className="rounded-lg border border-[#ECEEF2] bg-white px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-[#1F222C] dark:bg-[#111216] dark:text-red-400 dark:hover:bg-red-500/10 cursor-pointer"
                       >
                         Request changes
                       </button>
                       <button
                         onClick={() => handleDecision(task.id, 'approved')}
-                        className="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                        className="rounded-lg bg-[#14151A] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#23252E] dark:bg-[#EDEEF2] dark:text-[#111216] dark:hover:bg-white cursor-pointer"
                       >
                         Approve
                       </button>

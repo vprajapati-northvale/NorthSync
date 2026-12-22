@@ -1,13 +1,50 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, reauthenticateWithPopup, signInWithPopup } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, Timestamp } from 'firebase/firestore';
 import firebaseConfig from '@/firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+
+export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope(GOOGLE_CALENDAR_SCOPE);
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Strictly in-memory OAuth access token cache (never persisted to localStorage/sessionStorage)
+let cachedCalendarToken: string | null = null;
+
+export function setCalendarAccessToken(token: string | null): void {
+  cachedCalendarToken = token;
+}
+
+export function getCalendarAccessToken(): string | null {
+  return cachedCalendarToken;
+}
+
+export function clearCalendarAccessToken(): void {
+  cachedCalendarToken = null;
+}
+
+export async function connectGoogleCalendar(): Promise<string> {
+  const calendarProvider = new GoogleAuthProvider();
+  calendarProvider.addScope(GOOGLE_CALENDAR_SCOPE);
+  calendarProvider.setCustomParameters({ prompt: 'consent select_account' });
+
+  const result = auth.currentUser
+    ? await reauthenticateWithPopup(auth.currentUser, calendarProvider)
+    : await signInWithPopup(auth, calendarProvider);
+
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  const token = credential?.accessToken || null;
+  if (!token) {
+    throw new Error('Google Calendar access token was not returned. Please try again.');
+  }
+  setCalendarAccessToken(token);
+  return token;
+}
 
 export const WORKSPACE_ID = 'norfolk';
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'vprajapati@northvale.ae';

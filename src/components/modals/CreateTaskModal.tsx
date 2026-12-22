@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Bookmark, ChevronDown, ChevronUp, Plus, Trash2, X } from 'lucide-react';
 import { Department, SocialMediaFields, TaskPriority, TaskStatus, TaskTemplate } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
-import { DEPARTMENTS, getTodayDateKey, offsetDateKey, STATUS_META, STATUS_ORDER } from '@/src/lib/utils';
+import { canAccessCompany, DEPARTMENTS, getTodayDateKey, offsetDateKey, sortCompanies, STATUS_META, STATUS_ORDER } from '@/src/lib/utils';
 
 interface CreateTaskModalProps {
   open: boolean;
@@ -14,20 +14,34 @@ interface CreateTaskModalProps {
 export function CreateTaskModal({ open, onClose, presetCompanyId, presetStatus }: CreateTaskModalProps) {
   const { state, currentUser, createTask, addCategory, deleteTaskTemplate } = useStore();
   const today = getTodayDateKey(state.settings.timezone);
-  const activeCompanies = state.companies.filter((c) => !c.archived);
+  const activeCompanies = sortCompanies(
+    state.companies.filter((c) => !c.archived && canAccessCompany(currentUser, c.id))
+  );
 
+  const isContentPreset = presetStatus === 'content_writing';
+  const defaultWriter = state.employees.find(
+    (e) => e.role === 'Content Writer' && e.accessStatus !== 'pending' && e.accessStatus !== 'rejected'
+  );
   const [title, setTitle] = useState('');
   const [companyId, setCompanyId] = useState(presetCompanyId || activeCompanies[0]?.id || '');
-  const [department, setDepartment] = useState<Department>(currentUser.department);
-  const [category, setCategory] = useState(state.categories[0] || 'General Tasks');
+  const [department, setDepartment] = useState<Department>(
+    isContentPreset ? 'Content & Editorial' : currentUser.department
+  );
+  const [category, setCategory] = useState(
+    isContentPreset
+      ? state.categories.find((c) => c === 'Content') || state.categories[0] || 'Content'
+      : state.categories[0] || 'General Tasks'
+  );
   const [briefing, setBriefing] = useState('');
-  const [assignedToId, setAssignedToId] = useState(currentUser.id);
+  const [assignedToId, setAssignedToId] = useState(
+    isContentPreset && defaultWriter ? defaultWriter.id : currentUser.id
+  );
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [deadline, setDeadline] = useState(offsetDateKey(2, today));
   const [status, setStatus] = useState<TaskStatus>(presetStatus || 'pending');
 
   // Optional details
-  const [showOptional, setShowOptional] = useState(false);
+  const [showOptional, setShowOptional] = useState(isContentPreset);
   const [requestedById, setRequestedById] = useState(currentUser.id);
   const [reviewerId, setReviewerId] = useState(state.employees.find((e) => e.role === 'Director')?.id || '');
   const [nextAssigneeId, setNextAssigneeId] = useState('');
@@ -53,7 +67,7 @@ export function CreateTaskModal({ open, onClose, presetCompanyId, presetStatus }
 
   if (!open) return null;
 
-  const isSocialOrVideo = category === 'Social Media' || category === 'Video';
+  const isSocialOrVideo = category === 'Social Media' || category === 'Video' || category === 'Content';
 
   const handleCreateCustomCat = () => {
     if (!customCat.trim()) return;
@@ -112,12 +126,12 @@ export function CreateTaskModal({ open, onClose, presetCompanyId, presetStatus }
       <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]" onClick={onClose} />
       <form
         onSubmit={handleSubmit}
-        className="relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#E6E7EF] bg-white shadow-2xl dark:border-[#262B3A] dark:bg-[#141720]"
+        className="relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#ECEEF2] bg-white shadow-2xl dark:border-[#1B1D24] dark:bg-[#111216]"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#F0F1F6] px-5 py-4 dark:border-[#212533]">
+        <div className="flex items-center justify-between border-b border-[#ECEEF2] px-5 py-4 dark:border-[#1B1D24]">
           <div>
-            <h2 className="font-display text-base font-bold text-[#171923] dark:text-[#EEF0F4]">Create new task</h2>
+            <h2 className="font-display text-base font-semibold text-[#14151A] dark:text-[#EDEEF2]">Create new task</h2>
             <p className="text-[11px] text-[#7B8396]">
               Creator ({currentUser.name}) and exact timestamp are logged automatically.
             </p>
@@ -479,10 +493,10 @@ export function CreateTaskModal({ open, onClose, presetCompanyId, presetStatus }
                 </div>
               </div>
 
-              {/* Social media specific fields */}
+              {/* Social media / content writing fields */}
               {isSocialOrVideo && (
                 <div className="space-y-3 border-t border-[#E6E7EF] pt-3 dark:border-[#252A38]">
-                  <p className="text-xs font-semibold text-[#171923] dark:text-[#EEF0F4]">Social media / video fields</p>
+                  <p className="text-xs font-semibold text-[#171923] dark:text-[#EEF0F4]">Content writing / social media fields</p>
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                     <select
                       value={socialPlatform}
@@ -537,17 +551,17 @@ export function CreateTaskModal({ open, onClose, presetCompanyId, presetStatus }
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2.5 border-t border-[#F0F1F6] bg-[#FAFBFD] px-5 py-3.5 dark:border-[#212533] dark:bg-[#161923]">
+        <div className="flex items-center justify-end gap-2.5 border-t border-[#ECEEF2] bg-[#FAFAFB] px-5 py-3.5 dark:border-[#1B1D24] dark:bg-[#0C0D10]">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg px-4 py-2 text-xs font-medium text-[#647087] hover:bg-[#ECEEF4] dark:hover:bg-[#222736] cursor-pointer"
+            className="rounded-lg px-4 py-2 text-xs font-medium text-[#6B7280] hover:bg-[#ECEEF2] dark:hover:bg-[#1B1D24] cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="rounded-lg bg-[#624CD4] px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#533FC0] cursor-pointer"
+            className="rounded-lg bg-[#14151A] px-5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#23252E] dark:bg-[#EDEEF2] dark:text-[#111216] dark:hover:bg-white cursor-pointer"
           >
             Create task
           </button>

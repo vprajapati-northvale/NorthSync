@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { NavPage } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
-import { STATUS_META } from '@/src/lib/utils';
+import { canAccessCompany, filterAccessibleTasks, sortCompanies, STATUS_META } from '@/src/lib/utils';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -50,6 +50,7 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const {
     state,
+    currentUser,
     authUser,
     isLiveMode,
     updateSettings,
@@ -156,9 +157,9 @@ export function CommandPalette({
       { id: 'pg-settings', section: 'Pages', label: 'Settings', subtitle: 'Workflow builder, recurring rules, companies', icon: Settings, onSelect: () => { onNavigate('settings'); onClose(); } },
     ];
 
-    const companies: PaletteItem[] = state.companies
-      .filter((c) => !c.archived)
-      .map((c) => ({
+    const companies: PaletteItem[] = sortCompanies(
+      state.companies.filter((c) => !c.archived && canAccessCompany(currentUser, c.id))
+    ).map((c) => ({
         id: `comp-${c.id}`,
         section: 'Companies',
         label: c.name,
@@ -171,7 +172,7 @@ export function CommandPalette({
         },
       }));
 
-    const taskMatches: PaletteItem[] = state.tasks
+    const taskMatches: PaletteItem[] = filterAccessibleTasks(state.tasks, currentUser)
       .filter((t) =>
         q
           ? `${t.code} ${t.title} ${t.category} ${t.department}`.toLowerCase().includes(q)
@@ -199,7 +200,7 @@ export function CommandPalette({
       : all;
 
     return [...filtered, ...taskMatches];
-  }, [query, state, authUser, isLiveMode, onClose, onNavigate, onOpenNewTask, onOpenTask, updateSettings, generateDueRecurringTasks, signOutUser, showToast]);
+  }, [query, state, currentUser, authUser, isLiveMode, onClose, onNavigate, onOpenNewTask, onOpenTask, updateSettings, generateDueRecurringTasks, signOutUser, showToast]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -235,10 +236,10 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="relative z-10 w-full max-w-xl overflow-hidden rounded-2xl border border-[#E2E4ED] bg-white shadow-2xl shadow-slate-900/20 dark:border-[#2A3042] dark:bg-[#141720]"
+        className="relative z-10 w-full max-w-xl overflow-hidden rounded-2xl border border-[#ECEEF2] bg-white shadow-2xl shadow-slate-900/15 dark:border-[#1B1D24] dark:bg-[#111216]"
       >
         {/* Search input */}
-        <div className="flex items-center gap-3 border-b border-[#EEF0F5] px-4 py-3.5 dark:border-[#222634]">
+        <div className="flex items-center gap-3 border-b border-[#ECEEF2] px-4 py-3.5 dark:border-[#1B1D24]">
           <Search className="h-4 w-4 shrink-0 text-[#8C95A8]" />
           <input
             ref={inputRef}
@@ -280,8 +281,8 @@ export function CommandPalette({
                         onClick={item.onSelect}
                         className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors cursor-pointer ${
                           selected
-                            ? 'bg-[#F4F2FE] text-[#4F3BB8] dark:bg-[#7661E2]/20 dark:text-[#DDD6FE]'
-                            : 'text-[#334155] hover:bg-[#F6F7FB] dark:text-[#CBD5E1] dark:hover:bg-[#1C202D]'
+                            ? 'bg-[#F3F4F6] text-[#14151A] dark:bg-[#1B1D26] dark:text-[#EDEEF2]'
+                            : 'text-[#4B5565] hover:bg-[#FAFAFB] dark:text-[#CBD5E1] dark:hover:bg-[#161820]'
                         }`}
                       >
                         <span
@@ -311,7 +312,7 @@ export function CommandPalette({
         </div>
 
         {/* Footer hints */}
-        <div className="flex items-center justify-between border-t border-[#EEF0F5] bg-[#FAFBFD] px-4 py-2 text-[11px] text-[#7B8396] dark:border-[#222634] dark:bg-[#11131A] dark:text-[#8E96AA]">
+        <div className="flex items-center justify-between border-t border-[#ECEEF2] bg-[#FAFAFB] px-4 py-2 text-[11px] text-[#8A909E] dark:border-[#1B1D24] dark:bg-[#0C0D10]">
           <div className="flex items-center gap-3">
             <span>↑↓ Navigate</span>
             <span>↵ Select</span>

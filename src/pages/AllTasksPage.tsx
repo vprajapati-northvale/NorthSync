@@ -71,19 +71,19 @@ export function AllTasksPage({
   }, [state.tasks, filters, globalSearch, currentUser, tz]);
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-4 p-4 lg:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="mx-auto max-w-[1600px] space-y-5 px-4 py-6 lg:px-8">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="font-display text-lg font-bold text-[#171923] dark:text-[#EEF0F4]">
-            All Tasks <span className="ml-1 text-sm font-medium text-[#7B8396] tabular-nums">({filteredTasks.length})</span>
+          <h2 className="font-display text-xl font-semibold tracking-tight text-[#14151A] dark:text-[#EDEEF2]">
+            All Tasks <span className="ml-1 font-mono text-sm font-normal text-[#8A909E] tabular-nums">{filteredTasks.length}</span>
           </h2>
-          <p className="text-xs text-[#647087] dark:text-[#9AA3B5]">
+          <p className="mt-1 text-xs text-[#8A909E]">
             Drag cards between stages to update workflow progress. Approval locks apply automatically.
           </p>
         </div>
 
         {/* View switcher: Board / Table / Calendar / Roadmap */}
-        <div className="flex items-center gap-1 rounded-lg border border-[#E6E7EF] bg-white p-1 dark:border-[#242938] dark:bg-[#151821]">
+        <div className="flex items-center gap-0.5 rounded-lg border border-[#ECEEF2] bg-[#FAFAFB] p-0.5 dark:border-[#1B1D24] dark:bg-[#0C0D10]">
           {[
             { id: 'board', label: 'Board', icon: Columns3 },
             { id: 'table', label: 'Table', icon: TableIcon },
@@ -97,8 +97,8 @@ export function AllTasksPage({
                 onClick={() => onViewModeChange(v.id as TaskViewMode)}
                 className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                   viewMode === v.id
-                    ? 'bg-[#F4F2FE] text-[#4F3BB8] dark:bg-[#7661E2]/20 dark:text-[#CFC6FD]'
-                    : 'text-[#647087] hover:text-[#171923] dark:text-[#9AA3B5]'
+                    ? 'bg-white text-[#14151A] shadow-xs dark:bg-[#181A22] dark:text-[#EDEEF2]'
+                    : 'text-[#8A909E] hover:text-[#14151A] dark:hover:text-[#EDEEF2]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />

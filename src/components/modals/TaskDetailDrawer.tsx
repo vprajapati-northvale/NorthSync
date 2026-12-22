@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ArrowRightLeft,
   BookmarkPlus,
+  Calendar,
   Check,
   CheckCheck,
   CheckCircle2,
@@ -43,6 +44,7 @@ import {
   STATUS_ORDER,
 } from '@/src/lib/utils';
 import { Avatar, CompanyMark, PrioritySignal, StatusLabel } from '@/src/components/ui/Primitives';
+import { CalendarSyncModal } from '@/src/components/modals/CalendarSyncModal';
 
 interface TaskDetailDrawerProps {
   taskId: string | null;
@@ -97,6 +99,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
   const [draftSubDeadline, setDraftSubDeadline] = useState('');
   const [saveTplOpen, setSaveTplOpen] = useState(false);
   const [tplName, setTplName] = useState('');
+  const [calSyncOpen, setCalSyncOpen] = useState(false);
 
   // Comment state
   const [commentText, setCommentText] = useState('');
@@ -258,9 +261,9 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]" onClick={onClose} />
-      <div className="relative z-10 flex h-full w-full max-w-2xl flex-col border-l border-[#E6E7EF] bg-white shadow-2xl dark:border-[#242938] dark:bg-[#141720]">
+      <div className="relative z-10 flex h-full w-full max-w-2xl flex-col border-l border-[#ECEEF2] bg-white shadow-2xl dark:border-[#1B1D24] dark:bg-[#111216]">
         {/* Header */}
-        <div className="border-b border-[#F0F1F6] px-5 py-4 dark:border-[#212533]">
+        <div className="border-b border-[#ECEEF2] px-5 py-4 dark:border-[#1B1D24]">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#7B8396]">
@@ -369,7 +372,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
 
             <button
               onClick={() => setHandoverOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#624CD4] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#533FC0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#14151A] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#23252E] dark:bg-[#EDEEF2] dark:text-[#111216] dark:hover:bg-white cursor-pointer"
             >
               <ArrowRightLeft className="h-3.5 w-3.5" />
               Handover / Workflow
@@ -402,6 +405,16 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
             >
               <AlertCircle className="h-3.5 w-3.5" />
               {task.isBlocked ? 'Blocked' : 'Flag issue'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCalSyncOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E2E4ED] px-2.5 py-1.5 text-xs font-medium text-[#4B5565] hover:bg-[#F5F6FA] dark:border-[#2A3042] dark:text-[#CBD5E1] cursor-pointer"
+              title="Add or update this task on your Google Calendar"
+            >
+              <Calendar className="h-3.5 w-3.5 text-[#624CD4] dark:text-[#A99BF8]" />
+              Google Calendar
             </button>
 
             <button
@@ -573,8 +586,8 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
           )}
         </div>
 
-        {/* Always-visible Accountability Chain (Section 9 requirement) */}
-        <div className="grid grid-cols-2 gap-3 border-b border-[#F0F1F6] bg-[#FAFBFD] px-5 py-3 text-[11px] sm:grid-cols-3 dark:border-[#212533] dark:bg-[#171A24]">
+        {/* Always-visible Accountability Chain */}
+        <div className="grid grid-cols-2 gap-3 border-b border-[#ECEEF2] bg-[#FAFAFB] px-5 py-3 text-[11px] sm:grid-cols-3 dark:border-[#1B1D24] dark:bg-[#0E0F13]">
           <div>
             <p className="text-[#7B8396]">Requested by</p>
             <div className="mt-1 flex items-center gap-1.5 font-medium text-[#171923] dark:text-[#EEF0F4]">
@@ -884,11 +897,119 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
                     </div>
                   </div>
                 ) : (
-                  <p className="rounded-xl border border-[#ECEEF4] bg-[#FAFBFD] p-3.5 text-xs leading-relaxed text-[#334155] whitespace-pre-wrap dark:border-[#242938] dark:bg-[#181B25] dark:text-[#CBD5E1]">
+                  <p className="rounded-xl border border-[#ECEEF2] bg-[#FAFAFB] p-3.5 text-xs leading-relaxed text-[#334155] whitespace-pre-wrap dark:border-[#1B1D24] dark:bg-[#0E0F13] dark:text-[#CBD5E1]">
                     {task.briefing || 'No detailed briefing added yet.'}
                   </p>
                 )}
               </div>
+
+              {/* Dependencies (Prerequisites) with cycle prevention */}
+              {(() => {
+                const depIds = task.dependsOnTaskIds || [];
+                const depTasks = depIds
+                  .map((id) => state.tasks.find((t) => t.id === id))
+                  .filter((t): t is NonNullable<typeof t> => Boolean(t));
+                const openBlockers = depTasks.filter((t) => t.status !== 'completed');
+
+                const wouldCreateCycle = (candidateId: string): boolean => {
+                  const visited = new Set<string>();
+                  const stack = [candidateId];
+                  while (stack.length > 0) {
+                    const curr = stack.pop()!;
+                    if (curr === task.id) return true;
+                    if (visited.has(curr)) continue;
+                    visited.add(curr);
+                    const found = state.tasks.find((t) => t.id === curr);
+                    (found?.dependsOnTaskIds || []).forEach((next) => stack.push(next));
+                  }
+                  return false;
+                };
+
+                const available = state.tasks
+                  .filter(
+                    (t) =>
+                      !t.archived &&
+                      t.id !== task.id &&
+                      !depIds.includes(t.id) &&
+                      !wouldCreateCycle(t.id)
+                  )
+                  .sort((a, b) => a.code.localeCompare(b.code));
+
+                return (
+                  <div className="space-y-2 border-t border-[#ECEEF2] pt-4 dark:border-[#1B1D24]">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14151A] dark:text-[#EDEEF2]">
+                        <Link2 className="h-3.5 w-3.5 text-[#8A909E]" />
+                        Prerequisites ({depTasks.length})
+                      </h3>
+                      {openBlockers.length > 0 && (
+                        <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                          Waiting on {openBlockers.length} open task{openBlockers.length === 1 ? '' : 's'}
+                        </span>
+                      )}
+                    </div>
+
+                    {depTasks.length > 0 && (
+                      <div className="divide-y divide-[#ECEEF2] rounded-lg border border-[#ECEEF2] bg-[#FAFAFB] dark:divide-[#1B1D24] dark:border-[#1B1D24] dark:bg-[#0E0F13]">
+                        {depTasks.map((dep) => {
+                          const done = dep.status === 'completed';
+                          return (
+                            <div key={dep.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span
+                                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: done ? '#22C55E' : '#D97706' }}
+                                />
+                                <span className="font-mono text-[11px] text-[#8A909E]">{dep.code}</span>
+                                <span className={`truncate ${done ? 'text-[#8A909E] line-through' : 'text-[#14151A] dark:text-[#EDEEF2]'}`}>
+                                  {dep.title}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateTask(
+                                    task.id,
+                                    { dependsOnTaskIds: depIds.filter((id) => id !== dep.id) },
+                                    `Removed prerequisite ${dep.code}`
+                                  )
+                                }
+                                className="rounded p-1 text-[#8A909E] hover:text-red-500 cursor-pointer"
+                                title="Remove prerequisite"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {available.length > 0 && depIds.length < 20 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          const picked = state.tasks.find((t) => t.id === e.target.value);
+                          updateTask(
+                            task.id,
+                            { dependsOnTaskIds: [...depIds, e.target.value] },
+                            picked ? `Linked prerequisite ${picked.code}` : 'Added prerequisite'
+                          );
+                        }}
+                        className="w-full rounded-lg border border-[#ECEEF2] bg-white px-2.5 py-1.5 text-xs text-[#6B7280] focus:border-[#624CD4] focus:outline-none dark:border-[#1B1D24] dark:bg-[#111216] dark:text-[#9CA3B2]"
+                      >
+                        <option value="">+ Add prerequisite task...</option>
+                        {available.map((cand) => (
+                          <option key={cand.id} value={cand.id}>
+                            [{cand.code}] {cand.title}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Social Media Metadata */}
               {task.socialMedia && (
@@ -1527,6 +1648,14 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
           )}
         </div>
       </div>
+
+      <CalendarSyncModal
+        open={calSyncOpen}
+        onClose={() => setCalSyncOpen(false)}
+        tasks={[task]}
+        heading={`Sync ${task.code} to Google Calendar`}
+        showAutoSyncControls={false}
+      />
     </div>
   );
 }

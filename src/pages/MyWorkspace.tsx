@@ -15,6 +15,8 @@ import {
 } from '@/src/lib/utils';
 import { CompanyMark } from '@/src/components/ui/Primitives';
 import { TaskGanttRoadmap } from '@/src/components/tasks/TaskGanttRoadmap';
+import { CalendarSyncModal } from '@/src/components/modals/CalendarSyncModal';
+import { CalendarSyncButton } from '@/src/components/calendar/CalendarSyncButton';
 
 interface MyWorkspaceProps {
   onOpenTask: (taskId: string) => void;
@@ -33,6 +35,7 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
   const [manualTaskId, setManualTaskId] = useState<string | null>(null);
   const [manualMinutes, setManualMinutes] = useState('30');
   const [manualNote, setManualNote] = useState('');
+  const [calSyncOpen, setCalSyncOpen] = useState(false);
 
   interface TimelineDrag {
     taskId: string;
@@ -140,7 +143,7 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
       myTasks.filter(
         (t) =>
           t.status !== 'completed' &&
-          (isTaskDueToday(t, tz) || t.scheduledHour !== undefined || t.status === 'in_progress')
+          (isTaskDueToday(t, tz) || t.scheduledHour !== undefined || t.status === 'in_progress' || t.status === 'content_writing')
       ),
     [myTasks, tz]
   );
@@ -226,15 +229,15 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
 
   return (
     <div className="canvas-ambient min-h-[calc(100vh-60px)] p-4 lg:p-6">
-      <div className="mx-auto max-w-[1380px] space-y-6">
-        {/* Reference 2 (Taskmate) Greeting & Summary counters */}
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="mx-auto max-w-[1380px] space-y-8">
+        {/* Minimalist Greeting & Summary counters */}
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <h2 className="font-display text-3xl font-bold tracking-tight text-[#171923] dark:text-[#EEF0F4]">
-              {getGreeting(tz)}, {firstName} 👋
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-[#14151A] dark:text-[#EDEEF2]">
+              {getGreeting(tz)}, {firstName}
             </h2>
-            <p className="mt-1 text-sm text-[#647087] dark:text-[#9AA3B5]">
-              {formatLongDate(todayKey)} · Estimated {estimatedHoursRemaining.toFixed(1)}h remaining ·{' '}
+            <p className="mt-1 text-xs text-[#6B7280] dark:text-[#8E95A8]">
+              {formatLongDate(todayKey)} · {estimatedHoursRemaining.toFixed(1)}h remaining ·{' '}
               {(loggedTodayMinutes / 60).toFixed(1)}h logged today
             </p>
           </div>
@@ -242,50 +245,53 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
           <div className="flex flex-wrap items-center gap-6 sm:gap-8">
             <div className="flex items-center gap-6 sm:gap-8">
               <div>
-                <p className="text-xs font-medium text-[#647087] dark:text-[#9AA3B5]">Overdue</p>
-                <p className="font-display text-2xl font-bold text-[#171923] tabular-nums dark:text-[#EEF0F4]">
+                <p className="text-[11px] text-[#8C92A3]">Overdue</p>
+                <p className={`font-display text-xl font-semibold tabular-nums ${overdueTasks.length > 0 ? 'text-red-600 dark:text-red-400' : 'text-[#14151A] dark:text-[#EDEEF2]'}`}>
                   {overdueTasks.length}
                 </p>
               </div>
               <div>
-                <p className="text-xs font-medium text-[#647087] dark:text-[#9AA3B5]">Upcoming</p>
-                <p className="font-display text-2xl font-bold text-[#171923] tabular-nums dark:text-[#EEF0F4]">
+                <p className="text-[11px] text-[#8C92A3]">Upcoming</p>
+                <p className="font-display text-xl font-semibold text-[#14151A] tabular-nums dark:text-[#EDEEF2]">
                   {upcomingTasks.length}
                 </p>
               </div>
               <div>
-                <p className="text-xs font-medium text-[#647087] dark:text-[#9AA3B5]">Completed</p>
-                <p className="font-display text-2xl font-bold text-[#171923] tabular-nums dark:text-[#EEF0F4]">
+                <p className="text-[11px] text-[#8C92A3]">Completed</p>
+                <p className="font-display text-xl font-semibold text-[#14151A] tabular-nums dark:text-[#EDEEF2]">
                   {completedTasks.length}
                 </p>
               </div>
             </div>
 
-            <button
-              onClick={onOpenNewTask}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#624CD4] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#533FC0] cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              Add task
-            </button>
+            <div className="flex items-center gap-2">
+              <CalendarSyncButton compact onOpenModal={() => setCalSyncOpen(true)} />
+              <button
+                onClick={onOpenNewTask}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#14151A] px-3.5 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 dark:bg-[#EDEEF2] dark:text-[#0C0D10] cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add task
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Top 2-column grid: Today's Task + Daily Timeline */}
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          {/* Today's Task */}
-          <div className="rounded-2xl border border-[#ECEAF6] bg-white p-5 shadow-xs xl:col-span-5 dark:border-[#242938] dark:bg-[#151821]">
-            <div className="mb-4 flex items-center justify-between">
+          {/* Today's Task (flat hairline list) */}
+          <div className="rounded-xl border border-[#ECEEF2] bg-white p-5 xl:col-span-5 dark:border-[#1B1D24] dark:bg-[#111216]">
+            <div className="mb-3 flex items-center justify-between">
               <div className="flex items-baseline gap-2">
-                <h3 className="font-display text-base font-bold text-[#171923] dark:text-[#EEF0F4]">Today&apos;s tasks</h3>
-                <span className="text-xs text-[#7B8396] dark:text-[#8E96AA]">{todayTasks.length} assigned</span>
+                <h3 className="font-display text-sm font-semibold text-[#14151A] dark:text-[#EDEEF2]">Today&apos;s tasks</h3>
+                <span className="text-xs text-[#8C92A3] tabular-nums">{todayTasks.length}</span>
               </div>
-              <span className="text-[11px] font-medium text-[#7B8396]">Start / Pause / Submit</span>
+              <span className="text-[11px] text-[#8C92A3]">Focus queue</span>
             </div>
 
-            <div className="space-y-3">
+            <div className="divide-y divide-[#F1F2F6] dark:divide-[#1B1D24]">
               {todayTasks.length === 0 ? (
-                <p className="py-10 text-center text-xs text-[#7B8396]">No active tasks assigned for today.</p>
+                <p className="py-10 text-center text-xs text-[#8C92A3]">No active tasks assigned for today.</p>
               ) : (
                 todayTasks.slice(0, 5).map((task) => {
                   const comp = getCompany(task.companyId);
@@ -294,10 +300,7 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
                   const pMeta = PRIORITY_META[task.priority];
 
                   return (
-                    <div
-                      key={task.id}
-                      className="rounded-xl border border-[#ECEEF5] bg-[#FAFBFD] p-3.5 transition-colors hover:border-[#D3CCF8] dark:border-[#252A38] dark:bg-[#191D28]"
-                    >
+                    <div key={task.id} className="py-3.5 first:pt-1 last:pb-1">
                       <div className="flex items-start justify-between gap-3">
                         <button
                           onClick={() => onOpenTask(task.id)}
@@ -367,7 +370,7 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
           </div>
 
           {/* Daily Horizontal Timeline / Gantt Roadmap Switcher */}
-          <div className="rounded-2xl border border-[#ECEAF6] bg-white p-5 shadow-xs xl:col-span-7 dark:border-[#242938] dark:bg-[#151821]">
+          <div className="rounded-xl border border-[#ECEEF2] bg-white p-5 xl:col-span-7 dark:border-[#1B1D24] dark:bg-[#111216]">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h3 className="font-display text-base font-bold text-[#171923] dark:text-[#EEF0F4]">
@@ -508,8 +511,8 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
         {/* Bottom 2-column grid: Tabbed task list + Productivity Summary area chart */}
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
           {/* Tabbed Task List */}
-          <div className="rounded-2xl border border-[#ECEAF6] bg-white p-5 shadow-xs xl:col-span-5 dark:border-[#242938] dark:bg-[#151821]">
-            <div className="mb-4 flex items-center gap-4 border-b border-[#F0F1F6] dark:border-[#212533] overflow-x-auto">
+          <div className="rounded-xl border border-[#ECEEF2] bg-white p-5 xl:col-span-5 dark:border-[#1B1D24] dark:bg-[#111216]">
+            <div className="mb-3 flex items-center gap-4 border-b border-[#F1F2F6] dark:border-[#1B1D24] overflow-x-auto">
               {[
                 { id: 'overdue', label: 'Overdue', count: overdueTasks.length },
                 { id: 'upcoming', label: 'Upcoming', count: upcomingTasks.length },
@@ -519,23 +522,23 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
                 <button
                   key={t.id}
                   onClick={() => setTab(t.id as typeof tab)}
-                  className={`relative pb-2.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`relative pb-2.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                     tab === t.id
-                      ? 'text-[#4F3BB8] dark:text-[#CFC6FD]'
-                      : 'text-[#7B8396] hover:text-[#171923] dark:hover:text-[#EEF0F4]'
+                      ? 'text-[#14151A] dark:text-[#EDEEF2]'
+                      : 'text-[#8C92A3] hover:text-[#14151A] dark:hover:text-[#EDEEF2]'
                   }`}
                 >
-                  {t.label} <span className="ml-0.5 tabular-nums opacity-75">({t.count})</span>
+                  {t.label} <span className="ml-0.5 tabular-nums opacity-70">({t.count})</span>
                   {tab === t.id && (
-                    <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[#624CD4]" />
+                    <span className="absolute inset-x-0 bottom-0 h-[1.5px] rounded-full bg-[#14151A] dark:bg-[#EDEEF2]" />
                   )}
                 </button>
               ))}
             </div>
 
-            <div className="space-y-2.5">
+            <div className="divide-y divide-[#F1F2F6] dark:divide-[#1B1D24]">
               {tabTasks.length === 0 ? (
-                <p className="py-10 text-center text-xs text-[#7B8396]">Nothing in this queue right now.</p>
+                <p className="py-10 text-center text-xs text-[#8C92A3]">Nothing in this queue right now.</p>
               ) : (
                 tabTasks.slice(0, 6).map((task) => {
                   const comp = getCompany(task.companyId);
@@ -543,19 +546,19 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
                     <button
                       key={task.id}
                       onClick={() => onOpenTask(task.id)}
-                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#ECEEF5] bg-[#FAFBFD] p-3 text-left transition-colors hover:border-[#C7CBE0] dark:border-[#252A38] dark:bg-[#191D28] cursor-pointer"
+                      className="flex w-full items-center justify-between gap-3 py-2.5 text-left transition-colors hover:opacity-80 cursor-pointer"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-[13px] font-semibold text-[#171923] dark:text-[#EEF0F4]">
+                        <p className="truncate text-[13px] font-medium text-[#14151A] dark:text-[#EDEEF2]">
                           {task.title}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-[#7B8396] dark:text-[#8E96AA]">
+                        <p className="mt-0.5 text-[11px] text-[#8C92A3]">
                           {comp?.name} · {task.category}
                         </p>
                       </div>
                       <div className="shrink-0 text-right tabular-nums">
-                        <p className="text-[11px] text-[#647087] dark:text-[#9AA3B5]">{formatShortDate(task.deadline)}</p>
-                        <p className="text-[11px] font-semibold" style={{ color: PRIORITY_META[task.priority].color }}>
+                        <p className="text-[11px] text-[#6B7280] dark:text-[#8E95A8]">{formatShortDate(task.deadline)}</p>
+                        <p className="text-[11px] font-medium" style={{ color: PRIORITY_META[task.priority].color }}>
                           {PRIORITY_META[task.priority].label}
                         </p>
                       </div>
@@ -567,7 +570,7 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
           </div>
 
           {/* Weekly Productivity Summary Chart */}
-          <div className="rounded-2xl border border-[#ECEAF6] bg-white p-5 shadow-xs xl:col-span-7 dark:border-[#242938] dark:bg-[#151821]">
+          <div className="rounded-xl border border-[#ECEEF2] bg-white p-5 xl:col-span-7 dark:border-[#1B1D24] dark:bg-[#111216]">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h3 className="font-display text-base font-bold text-[#171923] dark:text-[#EEF0F4]">
@@ -666,6 +669,12 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
           </form>
         </div>
       )}
+      <CalendarSyncModal
+        open={calSyncOpen}
+        onClose={() => setCalSyncOpen(false)}
+        tasks={myTasks.filter((t) => t.status !== 'completed')}
+        heading="Sync My Tasks to Google Calendar"
+      />
     </div>
   );
 }

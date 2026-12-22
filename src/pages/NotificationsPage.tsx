@@ -1,16 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import {
-  AlertCircle,
-  AlertTriangle,
-  AtSign,
-  Bell,
-  CheckCheck,
-  CheckCircle2,
-  ClipboardCheck,
-  MessageSquare,
-  RotateCcw,
-  UserPlus,
-} from 'lucide-react';
+import { AlertCircle, AlertTriangle, AtSign, Bell, CheckCheck, CheckCircle2, ClipboardCheck, MessageSquare, RotateCcw, UserPlus } from 'lucide-react';
 import { NotificationItem } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
 import { formatDateTime } from '@/src/lib/utils';
@@ -46,67 +35,72 @@ export function NotificationsPage({ onOpenTask }: NotificationsPageProps) {
       case 'changes_requested':
         return <RotateCcw className="h-4 w-4 text-red-500" />;
       case 'mention':
-        return <AtSign className="h-4 w-4 text-blue-600" />;
+        return <AtSign className="h-4 w-4 text-[#624CD4]" />;
       case 'blocked':
         return <AlertCircle className="h-4 w-4 text-red-600" />;
       case 'overdue':
       case 'deadline':
         return <AlertTriangle className="h-4 w-4 text-amber-600" />;
       default:
-        return <MessageSquare className="h-4 w-4 text-slate-500" />;
+        return <MessageSquare className="h-4 w-4 text-[#8A909E]" />;
     }
   };
 
   return (
-    <div className="mx-auto max-w-[960px] space-y-5 p-4 lg:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="mx-auto max-w-[920px] space-y-6 px-4 py-6 lg:px-8">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="font-display text-xl font-bold text-[#171923] dark:text-[#EEF0F4]">Notifications</h2>
-          <p className="mt-0.5 text-xs text-[#647087] dark:text-[#9AA3B5]">
-            {unreadCount} unread updates for {currentUser.name}
+          <h2 className="font-display text-xl font-semibold tracking-tight text-[#14151A] dark:text-[#EDEEF2]">
+            Notifications
+          </h2>
+          <p className="mt-1 text-xs text-[#8A909E]">
+            {unreadCount} unread update{unreadCount === 1 ? '' : 's'} for {currentUser.name}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 rounded-lg bg-[#EEF0F5] p-1 dark:bg-[#191D28]">
-            <button
-              onClick={() => setFilter('all')}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                filter === 'all' ? 'bg-white text-[#171923] shadow-xs dark:bg-[#252A39] dark:text-[#EEF0F4]' : 'text-[#647087]'
-              }`}
-            >
-              All
-            </button>
-            <button
-              onClick={() => setFilter('unread')}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                filter === 'unread' ? 'bg-white text-[#171923] shadow-xs dark:bg-[#252A39] dark:text-[#EEF0F4]' : 'text-[#647087]'
-              }`}
-            >
-              Unread ({unreadCount})
-            </button>
-          </div>
+        {unreadCount > 0 && (
+          <button
+            onClick={markAllNotificationsRead}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#ECEEF2] bg-white px-3 py-1.5 text-xs font-medium text-[#14151A] hover:bg-[#F5F6F8] dark:border-[#1F222C] dark:bg-[#111216] dark:text-[#EDEEF2] dark:hover:bg-[#181A22] cursor-pointer"
+          >
+            <CheckCheck className="h-3.5 w-3.5" />
+            Mark all read
+          </button>
+        )}
+      </div>
 
-          {unreadCount > 0 && (
+      {/* Underline tabs */}
+      <div className="flex items-center gap-5 border-b border-[#ECEEF2] dark:border-[#1B1D24]">
+        {[
+          { id: 'all', label: 'All' },
+          { id: 'unread', label: `Unread (${unreadCount})` },
+        ].map((t) => {
+          const active = filter === t.id;
+          return (
             <button
-              onClick={markAllNotificationsRead}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E7EF] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] hover:bg-[#F5F6FA] dark:border-[#262B3A] dark:bg-[#151821] dark:text-[#CBD5E1] cursor-pointer"
+              key={t.id}
+              onClick={() => setFilter(t.id as typeof filter)}
+              className={`relative pb-2.5 text-xs font-medium transition-colors cursor-pointer ${
+                active
+                  ? 'text-[#14151A] dark:text-[#EDEEF2]'
+                  : 'text-[#8A909E] hover:text-[#14151A] dark:hover:text-[#EDEEF2]'
+              }`}
             >
-              <CheckCheck className="h-3.5 w-3.5" />
-              Mark all read
+              {t.label}
+              {active && <span className="absolute inset-x-0 bottom-0 h-[1.5px] bg-[#14151A] dark:bg-[#EDEEF2]" />}
             </button>
-          )}
-        </div>
+          );
+        })}
       </div>
 
       {list.length === 0 ? (
         <EmptyState
           icon={Bell}
-          title="You're all caught up"
-          description="New task assignments, handovers, approvals, mentions, and blockers will appear here automatically."
+          title="All caught up"
+          description="Assignments, handovers, SLA escalations, mentions, and approvals will appear here."
         />
       ) : (
-        <div className="space-y-2">
+        <div className="divide-y divide-[#ECEEF2] overflow-hidden rounded-xl border border-[#ECEEF2] bg-white dark:divide-[#1B1D24] dark:border-[#1B1D24] dark:bg-[#111216]">
           {list.map((n) => (
             <button
               key={n.id}
@@ -114,28 +108,26 @@ export function NotificationsPage({ onOpenTask }: NotificationsPageProps) {
                 markNotificationRead(n.id);
                 if (n.taskId) onOpenTask(n.taskId);
               }}
-              className={`flex w-full items-start gap-3.5 rounded-xl border p-4 text-left transition-colors cursor-pointer ${
-                n.read
-                  ? 'border-[#ECEEF4] bg-white hover:bg-[#FAFBFD] dark:border-[#232836] dark:bg-[#151821]'
-                  : 'border-[#D3CCF8] bg-[#F8F6FF] hover:bg-[#F2EEFE] dark:border-[#7661E2]/40 dark:bg-[#7661E2]/12'
+              className={`flex w-full items-start gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-[#FAFAFB] dark:hover:bg-[#15171E] cursor-pointer ${
+                n.read ? '' : 'bg-[#FAF9FE] dark:bg-[#161522]'
               }`}
             >
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white shadow-xs dark:bg-[#1F2433]">
-                {iconForType(n.type)}
-              </span>
+              <span className="mt-0.5 shrink-0">{iconForType(n.type)}</span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-[#171923] dark:text-[#EEF0F4]">{n.title}</p>
-                  <span className="shrink-0 text-[10px] text-[#8B93A7] tabular-nums">{formatDateTime(n.createdAt, tz)}</span>
+                  <p className={`text-xs ${n.read ? 'font-medium text-[#4B5565] dark:text-[#CBD5E1]' : 'font-semibold text-[#14151A] dark:text-[#EDEEF2]'}`}>
+                    {n.title}
+                  </p>
+                  <span className="shrink-0 text-[10px] text-[#8A909E] tabular-nums">{formatDateTime(n.createdAt, tz)}</span>
                 </div>
-                <p className="mt-0.5 text-xs text-[#4B5565] dark:text-[#CBD5E1]">{n.message}</p>
+                <p className="mt-0.5 text-xs text-[#6B7280] dark:text-[#8E95A5]">{n.message}</p>
                 {n.taskCode && (
-                  <span className="mt-1.5 inline-block font-mono text-[10px] font-semibold text-[#624CD4] dark:text-[#B7A9FA]">
-                    Open {n.taskCode} →
+                  <span className="mt-1 inline-block font-mono text-[10px] font-medium text-[#624CD4] dark:text-[#A99BFF]">
+                    {n.taskCode} →
                   </span>
                 )}
               </div>
-              {!n.read && <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-[#624CD4]" aria-label="Unread" />}
+              {!n.read && <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#624CD4]" aria-label="Unread" />}
             </button>
           ))}
         </div>

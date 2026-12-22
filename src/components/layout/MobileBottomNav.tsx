@@ -36,9 +36,9 @@ export function MobileBottomNav({ activePage, onNavigate, onOpenMobileMenu }: Mo
   return (
     <nav
       aria-label="Mobile navigation"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E6E7EF] bg-white/95 backdrop-blur-md lg:hidden dark:border-[#222634] dark:bg-[#11131A]/95 pb-[env(safe-area-inset-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-[#ECEEF2] bg-[#FAFAFB]/95 backdrop-blur-md lg:hidden dark:border-[#1B1D24] dark:bg-[#0C0D10]/95 pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="grid grid-cols-5 h-16">
+      <div className="grid grid-cols-5 h-15">
         {items.map((item) => {
           const Icon = item.icon;
           const isActive = item.id !== 'menu' && activePage === item.id;
@@ -47,15 +47,15 @@ export function MobileBottomNav({ activePage, onNavigate, onOpenMobileMenu }: Mo
               key={item.id}
               type="button"
               onClick={() => (item.id === 'menu' ? onOpenMobileMenu() : onNavigate(item.id))}
-              className={`relative flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
                 isActive
-                  ? 'text-[#624CD4] dark:text-[#B7A9FA]'
-                  : 'text-[#647087] hover:text-[#171923] dark:text-[#8E96AA] dark:hover:text-[#EEF0F4]'
+                  ? 'text-[#14151A] dark:text-[#EDEEF2]'
+                  : 'text-[#8C92A3] hover:text-[#14151A] dark:text-[#6B7280] dark:hover:text-[#EDEEF2]'
               }`}
             >
               <span
-                className={`relative flex h-7 w-10 items-center justify-center rounded-lg transition-colors ${
-                  isActive ? 'bg-[#F4F2FE] dark:bg-[#7661E2]/20' : ''
+                className={`relative flex h-7 w-9 items-center justify-center rounded-lg transition-colors ${
+                  isActive ? 'text-[#624CD4] dark:text-[#A99BF8]' : ''
                 }`}
               >
                 <Icon className="h-4.5 w-4.5" />

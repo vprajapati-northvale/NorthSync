@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Archive, Bookmark, BookmarkPlus, Filter, Globe, Lock, RotateCcw, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { INITIAL_FILTERS, TaskFilters } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
-import { DEPARTMENTS, STATUS_META, STATUS_ORDER } from '@/src/lib/utils';
+import { canAccessCompany, DEPARTMENTS, sortCompanies, STATUS_META, STATUS_ORDER } from '@/src/lib/utils';
 
 interface FilterBarProps {
   filters: TaskFilters;
@@ -154,7 +154,7 @@ export function FilterBar({ filters, onChange, lockCompanyId }: FilterBarProps) 
 
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         {/* Quick filter segmented tabs */}
-        <div className="flex items-center gap-1 overflow-x-auto rounded-lg bg-[#EEF0F5] p-1 dark:bg-[#191D28]">
+        <div className="flex items-center gap-0.5 overflow-x-auto rounded-lg border border-[#ECEEF2] bg-[#FAFAFB] p-0.5 dark:border-[#1B1D24] dark:bg-[#0C0D10]">
           {quickTabs.map((tab) => {
             const active = filters.quickFilter === tab.id;
             return (
@@ -163,8 +163,8 @@ export function FilterBar({ filters, onChange, lockCompanyId }: FilterBarProps) 
                 onClick={() => set('quickFilter', tab.id)}
                 className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-white text-[#171923] shadow-xs dark:bg-[#252A39] dark:text-[#EEF0F4]'
-                    : 'text-[#606A7E] hover:text-[#171923] dark:text-[#96A0B5] dark:hover:text-[#EEF0F4]'
+                    ? 'bg-white text-[#14151A] shadow-xs dark:bg-[#181A22] dark:text-[#EDEEF2]'
+                    : 'text-[#8A909E] hover:text-[#14151A] dark:hover:text-[#EDEEF2]'
                 }`}
               >
                 {tab.label}
@@ -242,9 +242,9 @@ export function FilterBar({ filters, onChange, lockCompanyId }: FilterBarProps) 
 
       {/* Expandable multi-filter panel */}
       {expanded && (
-        <div className="rounded-xl border border-[#E6E7EF] bg-white p-4 dark:border-[#242938] dark:bg-[#151821]">
-          <div className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-[#171923] dark:text-[#EEF0F4]">
-            <Filter className="h-3.5 w-3.5 text-[#624CD4]" />
+        <div className="rounded-xl border border-[#ECEEF2] bg-white p-4 dark:border-[#1B1D24] dark:bg-[#111216]">
+          <div className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-[#14151A] dark:text-[#EDEEF2]">
+            <Filter className="h-3.5 w-3.5 text-[#8A909E]" />
             <span>Combine multiple filters</span>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -257,7 +257,7 @@ export function FilterBar({ filters, onChange, lockCompanyId }: FilterBarProps) 
                   className="w-full rounded-lg border border-[#E6E7EF] bg-[#F8F9FC] px-2.5 py-1.5 text-xs text-[#171923] focus:border-[#7661E2] focus:outline-none dark:border-[#262B3A] dark:bg-[#1B1F2C] dark:text-[#EEF0F4]"
                 >
                   <option value="all">All companies</option>
-                  {state.companies.filter((c) => !c.archived).map((c) => (
+                  {sortCompanies(state.companies.filter((c) => !c.archived && canAccessCompany(currentUser, c.id))).map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
                     </option>

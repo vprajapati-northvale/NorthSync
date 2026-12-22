@@ -4,12 +4,14 @@ import {
   ArrowDown,
   ArrowUp,
   Building2,
+  Calendar,
   Check,
   ChevronDown,
   ChevronUp,
   Database,
   GitBranch,
   LogOut,
+  PauseCircle,
   Pencil,
   Play,
   Plus,
@@ -33,15 +35,20 @@ import {
 import { useStore } from '@/src/context/StoreContext';
 import {
   DEPARTMENTS,
+  formatDateTime,
   FREQUENCY_LABELS,
   generateId,
   getTodayDateKey,
   ROLES,
+  isManagerOrDirector,
+  isScopedComplianceRole,
+  sortCompanies,
   STATUS_META,
   STATUS_ORDER,
   TIMEZONES,
 } from '@/src/lib/utils';
 import { Avatar, CompanyMark } from '@/src/components/ui/Primitives';
+import { AccessManagementPanel } from '@/src/components/team/AccessManagementPanel';
 
 export function SettingsPage() {
   const {
@@ -68,6 +75,16 @@ export function SettingsPage() {
     generateDueRecurringTasks,
     resetDemoData,
     showToast,
+    calendarConnected,
+    calendarAutoSync,
+    calendarSyncScope,
+    calendarSyncing,
+    calendarLastSyncedAt,
+    calendarNeedsReconnect,
+    enableCalendarAutoSync,
+    disableCalendarAutoSync,
+    setCalendarSyncScope,
+    reconnectGoogleCalendar,
   } = useStore();
 
   const [tab, setTab] = useState<'general' | 'companies' | 'team' | 'workflows' | 'recurring'>('general');
@@ -86,7 +103,7 @@ export function SettingsPage() {
   const [empRole, setEmpRole] = useState<UserRole>('Content Writer');
   const [empDept, setEmpDept] = useState<Department>('Content & Editorial');
   const [expandedEmpId, setExpandedEmpId] = useState<string | null>(null);
-  const canManageTeam = currentUser.permissions.canManageUsers || currentUser.role === 'Director';
+  const canManageTeam = isManagerOrDirector(currentUser);
 
   // Custom category form
   const [newCategory, setNewCategory] = useState('');
@@ -98,7 +115,7 @@ export function SettingsPage() {
   const [wfDesc, setWfDesc] = useState('');
   const [wfCategory, setWfCategory] = useState(state.categories[0] || 'General Tasks');
   const [wfStages, setWfStages] = useState<WorkflowStage[]>([
-    { id: generateId('st'), name: 'Drafting', defaultRole: 'Content Writer', statusMapping: 'in_progress', requiresApproval: false },
+    { id: generateId('st'), name: 'Drafting', defaultRole: 'Content Writer', statusMapping: 'content_writing', requiresApproval: false },
     { id: generateId('st'), name: 'Review', defaultRole: 'Director', statusMapping: 'final_approval_pending', requiresApproval: true },
   ]);
 
@@ -131,12 +148,14 @@ export function SettingsPage() {
   const handleAddEmployee = (e: React.FormEvent) => {
     e.preventDefault();
     if (!empName.trim()) return;
+    const scoped = isScopedComplianceRole(empRole);
+    const activeSorted = sortCompanies(state.companies.filter((c) => !c.archived));
     addEmployee(
       empName,
       empEmail,
       empRole,
       empDept,
-      state.companies.filter((c) => !c.archived).map((c) => c.id)
+      scoped ? (activeSorted[0] ? [activeSorted[0].id] : []) : activeSorted.map((c) => c.id)
     );
     setEmpName('');
     setEmpEmail('');
@@ -155,7 +174,7 @@ export function SettingsPage() {
     setWfDesc('');
     setWfCategory(state.categories[0] || 'General Tasks');
     setWfStages([
-      { id: generateId('st'), name: 'Drafting', defaultRole: 'Content Writer', statusMapping: 'in_progress', requiresApproval: false },
+      { id: generateId('st'), name: 'Drafting', defaultRole: 'Content Writer', statusMapping: 'content_writing', requiresApproval: false },
       { id: generateId('st'), name: 'Review & Approval', defaultRole: 'Director', statusMapping: 'final_approval_pending', requiresApproval: true },
     ]);
     setWfFormOpen(true);
@@ -221,16 +240,18 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1220px] space-y-5 p-4 lg:p-6">
+    <div className="mx-auto max-w-[1200px] space-y-6 px-4 py-6 lg:px-8">
       <div>
-        <h2 className="font-display text-xl font-bold text-[#171923] dark:text-[#EEF0F4]">Workspace Settings</h2>
-        <p className="mt-0.5 text-xs text-[#647087] dark:text-[#9AA3B5]">
-          Manage database connection, timezones, workflow templates, recurring schedules, companies, and team permissions.
+        <h2 className="font-display text-xl font-semibold tracking-tight text-[#14151A] dark:text-[#EDEEF2]">
+          Settings
+        </h2>
+        <p className="mt-1 text-xs text-[#8A909E]">
+          Manage timezone, approval SLA escalation threshold, workflow templates, recurring schedules, companies, and team permissions.
         </p>
       </div>
 
-      {/* Tabs */}
-      <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[#EEF0F5] p-1 w-fit dark:bg-[#191D28]">
+      {/* Underline Tabs */}
+      <div className="flex flex-wrap items-center gap-5 border-b border-[#ECEEF2] dark:border-[#1B1D24]">
         {[
           { id: 'general', label: 'General & Categories', icon: Tag },
           { id: 'workflows', label: 'Workflow Templates', icon: GitBranch },
@@ -239,18 +260,20 @@ export function SettingsPage() {
           { id: 'team', label: 'Team & Permissions', icon: Users },
         ].map((t) => {
           const Icon = t.icon;
+          const active = tab === t.id;
           return (
             <button
               key={t.id}
               onClick={() => setTab(t.id as typeof tab)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                tab === t.id
-                  ? 'bg-white text-[#171923] shadow-xs dark:bg-[#252A39] dark:text-[#EEF0F4]'
-                  : 'text-[#606A7E] hover:text-[#171923] dark:text-[#96A0B5]'
+              className={`relative inline-flex items-center gap-1.5 pb-2.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                active
+                  ? 'text-[#14151A] dark:text-[#EDEEF2]'
+                  : 'text-[#8A909E] hover:text-[#14151A] dark:hover:text-[#EDEEF2]'
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
               <span>{t.label}</span>
+              {active && <span className="absolute inset-x-0 bottom-0 h-[1.5px] bg-[#14151A] dark:bg-[#EDEEF2]" />}
             </button>
           );
         })}
@@ -260,14 +283,14 @@ export function SettingsPage() {
       {tab === 'general' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           {/* Preferences */}
-          <div className="rounded-xl border border-[#E6E7EF] bg-white p-5 space-y-4 dark:border-[#242938] dark:bg-[#151821]">
-            <h3 className="font-display text-sm font-bold text-[#171923] dark:text-[#EEF0F4]">Display, Timezone &amp; Alerts</h3>
+          <div className="rounded-xl border border-[#ECEEF2] bg-white p-5 space-y-4 dark:border-[#1B1D24] dark:bg-[#111216]">
+            <h3 className="font-display text-sm font-semibold text-[#14151A] dark:text-[#EDEEF2]">Display, Timezone &amp; SLA Alerts</h3>
             <label className="block space-y-1">
               <span className="text-xs font-medium text-[#4B5565] dark:text-[#CBD5E1]">Default Timezone</span>
               <select
                 value={state.settings.timezone}
                 onChange={(e) => updateSettings({ timezone: e.target.value })}
-                className="w-full rounded-lg border border-[#E6E7EF] bg-[#FAFBFD] px-3 py-2 text-xs focus:border-[#7661E2] focus:outline-none dark:border-[#2A3042] dark:bg-[#1C202D] dark:text-[#EEF0F4]"
+                className="w-full rounded-lg border border-[#ECEEF2] bg-[#FAFAFB] px-3 py-2 text-xs focus:border-[#624CD4] focus:outline-none dark:border-[#1F222C] dark:bg-[#0C0D10] dark:text-[#EDEEF2]"
               >
                 {TIMEZONES.map((tz) => (
                   <option key={tz.value} value={tz.value}>
@@ -279,7 +302,7 @@ export function SettingsPage() {
 
             <label className="block space-y-1">
               <span className="text-xs font-medium text-[#4B5565] dark:text-[#CBD5E1]">
-                Stalled approval highlight threshold (hours)
+                Approval SLA &amp; auto-escalation threshold (hours)
               </span>
               <div className="flex items-center gap-2">
                 <input
@@ -291,7 +314,7 @@ export function SettingsPage() {
                     const val = Math.max(1, Math.min(168, Number(e.target.value) || 2));
                     updateSettings({ stalledApprovalHours: val });
                   }}
-                  className="w-24 rounded-lg border border-[#E6E7EF] bg-[#FAFBFD] px-3 py-2 text-xs tabular-nums focus:border-[#7661E2] focus:outline-none dark:border-[#2A3042] dark:bg-[#1C202D] dark:text-[#EEF0F4]"
+                  className="w-24 rounded-lg border border-[#ECEEF2] bg-[#FAFAFB] px-3 py-2 text-xs tabular-nums focus:border-[#624CD4] focus:outline-none dark:border-[#1F222C] dark:bg-[#0C0D10] dark:text-[#EDEEF2]"
                 />
                 <span className="text-[11px] text-[#7B8396]">
                   Flagged in Director&apos;s Daily Summary when a review waits longer.
@@ -368,6 +391,126 @@ export function SettingsPage() {
               </div>
             </div>
           )}
+
+          {/* Google Calendar Auto-Sync */}
+          <div className="rounded-xl border border-[#ECEEF2] bg-white p-5 lg:col-span-2 dark:border-[#1B1D24] dark:bg-[#111216]">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Calendar className="h-4 w-4 text-[#624CD4] dark:text-[#A99BF7]" />
+                  <h3 className="font-display text-sm font-semibold text-[#14151A] dark:text-[#EDEEF2]">
+                    Google Calendar Auto-Sync
+                  </h3>
+                  {!isLiveMode || isDemoMode ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F4F6] px-2.5 py-0.5 text-[11px] font-medium text-[#647087] dark:bg-[#1D202A] dark:text-[#9AA3B5]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#9AA3B5]" />
+                      Demo mode
+                    </span>
+                  ) : calendarAutoSync && calendarConnected ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                      <span className={`h-1.5 w-1.5 rounded-full bg-emerald-500 ${calendarSyncing ? 'animate-pulse' : ''}`} />
+                      {calendarSyncing ? 'Syncing changes…' : 'Connected · Auto-sync active'}
+                    </span>
+                  ) : calendarAutoSync && (calendarNeedsReconnect || !calendarConnected) ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                      Reconnect needed
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F4F6] px-2.5 py-0.5 text-[11px] font-medium text-[#647087] dark:bg-[#1D202A] dark:text-[#9AA3B5]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#9AA3B5]" />
+                      Manual sync only
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs leading-relaxed text-[#647087] dark:text-[#9AA3B5]">
+                  Automatically create, update, reschedule, complete (marked with ✓), or remove task deadlines in your Google Calendar whenever changes are saved.
+                  {calendarAutoSync && !calendarConnected && isLiveMode && !isDemoMode && (
+                    <span className="block mt-1 text-amber-700 dark:text-amber-300">
+                      Access stays in memory for security — click Reconnect once after a page refresh to resume syncing.
+                    </span>
+                  )}
+                </p>
+                {calendarLastSyncedAt && (
+                  <p className="text-[11px] text-[#8A909E] tabular-nums">
+                    Last synced {formatDateTime(calendarLastSyncedAt, state.settings.timezone)}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {isLiveMode && !isDemoMode ? (
+                  <>
+                    {calendarAutoSync && (calendarNeedsReconnect || !calendarConnected) && (
+                      <button
+                        type="button"
+                        disabled={calendarSyncing}
+                        onClick={() => void reconnectGoogleCalendar()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-600 disabled:opacity-60 cursor-pointer"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${calendarSyncing ? 'animate-spin' : ''}`} />
+                        Reconnect
+                      </button>
+                    )}
+                    {calendarAutoSync ? (
+                      <button
+                        type="button"
+                        onClick={disableCalendarAutoSync}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#ECEEF2] bg-white px-3.5 py-2 text-xs font-semibold text-[#4B5565] hover:bg-[#FAFAFB] dark:border-[#242938] dark:bg-[#171922] dark:text-[#CBD5E1] cursor-pointer"
+                      >
+                        <PauseCircle className="h-3.5 w-3.5" />
+                        Pause auto-sync
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={calendarSyncing}
+                        onClick={() => void enableCalendarAutoSync(calendarSyncScope, true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#14151A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2A2D37] disabled:opacity-60 dark:bg-[#EDEEF2] dark:text-[#14151A] dark:hover:bg-white cursor-pointer"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${calendarSyncing ? 'animate-spin' : ''}`} />
+                        Enable auto-sync
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={exitDemoMode}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#ECEEF2] bg-white px-3.5 py-2 text-xs font-semibold text-[#14151A] hover:bg-[#FAFAFB] dark:border-[#242938] dark:bg-[#171922] dark:text-[#EDEEF2] cursor-pointer"
+                  >
+                    Sign in to connect
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#F1F2F6] pt-4 dark:border-[#1B1D24]">
+              <div>
+                <p className="text-xs font-medium text-[#14151A] dark:text-[#EDEEF2]">Sync scope</p>
+                <p className="text-[11px] text-[#8A909E]">Choose which task deadlines mirror to your calendar.</p>
+              </div>
+              <div className="flex rounded-lg bg-[#F3F4F6] p-1 dark:bg-[#1A1D26]">
+                {[
+                  { id: 'my_tasks' as const, label: 'My tasks only' },
+                  { id: 'all_accessible' as const, label: 'All accessible tasks' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setCalendarSyncScope(opt.id)}
+                    className={`rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                      calendarSyncScope === opt.id
+                        ? 'bg-white text-[#14151A] shadow-xs dark:bg-[#2B3144] dark:text-white'
+                        : 'text-[#647087] hover:text-[#14151A] dark:hover:text-[#EDEEF2]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
 
           {/* Custom categories */}
           <div className="rounded-xl border border-[#E6E7EF] bg-white p-5 lg:col-span-2 dark:border-[#242938] dark:bg-[#151821]">
@@ -705,7 +848,7 @@ export function SettingsPage() {
                   onChange={(e) => setRecCompanyId(e.target.value)}
                   className="rounded-lg border border-[#E2E4ED] bg-white px-3 py-2 text-xs dark:border-[#2A3042] dark:bg-[#141720]"
                 >
-                  {state.companies.filter((c) => !c.archived).map((c) => (
+                  {sortCompanies(state.companies.filter((c) => !c.archived)).map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </select>
@@ -899,7 +1042,7 @@ export function SettingsPage() {
           <div className="rounded-xl border border-[#E6E7EF] bg-white p-5 dark:border-[#242938] dark:bg-[#151821]">
             <h3 className="mb-3 font-display text-sm font-bold text-[#171923] dark:text-[#EEF0F4]">Manage Company Workspaces</h3>
             <div className="divide-y divide-[#F1F2F7] dark:divide-[#212533]">
-              {state.companies.map((c) => {
+              {sortCompanies(state.companies).map((c) => {
                 const taskCount = state.tasks.filter((t) => t.companyId === c.id).length;
                 const isEditing = editingCompanyId === c.id;
                 return (
@@ -1006,6 +1149,7 @@ export function SettingsPage() {
       {/* TEAM TAB */}
       {tab === 'team' && (
         <div className="space-y-5">
+          <AccessManagementPanel showMatrix />
           <div className="rounded-xl border border-[#E6E7EF] bg-white overflow-hidden dark:border-[#242938] dark:bg-[#151821]">
             <div className="border-b border-[#F0F1F6] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 dark:border-[#212533]">
               <div>
@@ -1034,9 +1178,9 @@ export function SettingsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F2F3F7] dark:divide-[#202432]">
-                  {state.employees.map((emp) => {
+                  {state.employees.filter((e) => e.accessStatus !== 'pending').map((emp) => {
                     const isExpanded = expandedEmpId === emp.id;
-                    const activeCompanies = state.companies.filter((c) => !c.archived);
+                    const activeCompanies = sortCompanies(state.companies.filter((c) => !c.archived));
                     const toggleCompanyAccess = (companyId: string) => {
                       const exists = emp.companyIds.includes(companyId);
                       const nextIds = exists
@@ -1092,7 +1236,7 @@ export function SettingsPage() {
                             </label>
                           </td>
                           <td className="py-2.5 px-3 text-right text-xs text-[#7B8396] tabular-nums">
-                            {emp.permissions.canViewAllCompanies ? 'All companies' : `${emp.companyIds.length} assigned`}
+                            {isScopedComplianceRole(emp.role) ? `${emp.companyIds.length} assigned` : 'All companies'}
                           </td>
                           {canManageTeam && (
                             <td className="py-2.5 pl-2 pr-5 text-right">
@@ -1201,7 +1345,7 @@ export function SettingsPage() {
                                   <p className="text-[11px] font-semibold text-[#171923] dark:text-[#EEF0F4]">
                                     Company Access Scope
                                   </p>
-                                  {emp.permissions.canViewAllCompanies ? (
+                                  {!isScopedComplianceRole(emp.role) ? (
                                     <p className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
                                       <Check className="h-3.5 w-3.5" />
                                       Access to all companies enabled

@@ -14,18 +14,31 @@
   --color-lavender-700: #4F3BB8;
 
   --color-surface: #FFFFFF;
-  --color-canvas: #F6F6FA;
-  --color-line: #E6E7EF;
+  --color-canvas: #FAFAFB;
+  --color-line: #ECEEF2;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: #FAFAFB;
+    color: #14151A;
+  }
+
+  .dark body {
+    background-color: #0C0D10;
+    color: #EDEEF2;
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.02em;
   }
 
   button, a, select, input, textarea {
@@ -38,10 +51,10 @@
   }
 }
 
-/* Custom sleek scrollbars for kanban boards and sidebars */
+/* Whisper-thin minimal scrollbars */
 .custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-track {
@@ -49,35 +62,29 @@
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.25);
+  background: rgba(15, 23, 42, 0.14);
   border-radius: 9999px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.45);
+  background: rgba(15, 23, 42, 0.28);
 }
 
 .dark .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.22);
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.38);
+  background: rgba(255, 255, 255, 0.24);
 }
 
-/* Soft subtle paper/grain grid feel for personal dashboard (echoing Reference 2) */
+/* Serene minimalist paper surface (no distracting background blobs) */
 .canvas-ambient {
-  background-color: #F6F6FA;
-  background-image:
-    radial-gradient(circle at 12% 10%, rgba(118, 97, 226, 0.055), transparent 38%),
-    radial-gradient(circle at 88% 82%, rgba(56, 189, 248, 0.045), transparent 36%);
+  background-color: #FAFAFB;
 }
 
 .dark .canvas-ambient {
-  background-color: #0D0F14;
-  background-image:
-    radial-gradient(circle at 12% 10%, rgba(118, 97, 226, 0.09), transparent 38%),
-    radial-gradient(circle at 88% 82%, rgba(56, 189, 248, 0.06), transparent 36%);
+  background-color: #0C0D10;
 }
 
 @media (prefers-reduced-motion: reduce) {

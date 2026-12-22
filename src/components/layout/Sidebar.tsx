@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { NavPage } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
-import { canAccessCompany, filterAccessibleTasks } from '@/src/lib/utils';
+import { canAccessCompany, filterAccessibleTasks, isManagerOrDirector, sortCompanies } from '@/src/lib/utils';
 import { Avatar, CompanyMark } from '@/src/components/ui/Primitives';
 import { NorthSyncLogo } from '@/src/components/ui/NorthSyncLogo';
 
@@ -53,7 +53,13 @@ export function Sidebar({
       (t.reviewerId === currentUser.id || (currentUser.permissions.canApproveFinal && t.status === 'final_approval_pending'))
   ).length;
 
-  const activeCompanies = state.companies.filter((c) => !c.archived && canAccessCompany(currentUser, c.id));
+  const pendingAccessCount = isManagerOrDirector(currentUser)
+    ? state.employees.filter((e) => e.accessStatus === 'pending').length
+    : 0;
+
+  const activeCompanies = sortCompanies(
+    state.companies.filter((c) => !c.archived && canAccessCompany(currentUser, c.id))
+  );
 
   const navItems: Array<{ id: NavPage; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }> = [
     { id: 'dashboard', label: 'Master Dashboard', icon: LayoutDashboard },
@@ -62,7 +68,7 @@ export function Sidebar({
     { id: 'approvals', label: 'Approvals', icon: ClipboardCheck, badge: awaitingApprovals || undefined },
     { id: 'calendar', label: 'Calendar', icon: Calendar },
     { id: 'daily-summary', label: 'Daily Summary', icon: FileBarChart2 },
-    { id: 'team', label: 'Team Overview', icon: Users },
+    { id: 'team', label: 'Team Overview', icon: Users, badge: pendingAccessCount || undefined },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount || undefined },
   ];
 
@@ -73,12 +79,12 @@ export function Sidebar({
 
   const sidebarContent = (
     <aside
-      className={`flex h-full flex-col border-r border-[#E6E7EF] bg-white transition-all duration-200 dark:border-[#222634] dark:bg-[#11131A] ${
-        collapsed ? 'w-[72px]' : 'w-[252px]'
+      className={`flex h-full flex-col border-r border-[#ECEEF2] bg-[#FCFCFD] transition-all duration-200 dark:border-[#1B1D24] dark:bg-[#0E0F13] ${
+        collapsed ? 'w-[68px]' : 'w-[244px]'
       }`}
     >
       {/* Brand header */}
-      <div className={`flex h-15 items-center justify-between border-b border-[#F0F1F6] px-4 dark:border-[#1E2230] ${collapsed ? 'justify-center px-2' : ''}`}>
+      <div className={`flex h-14 items-center justify-between px-4 ${collapsed ? 'justify-center px-2' : ''}`}>
         <button
           onClick={() => handleNav('dashboard')}
           className="flex items-center gap-2.5 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7661E2]/40 rounded-lg"
@@ -127,18 +133,18 @@ export function Sidebar({
       )}
 
       {/* Quick Add Task button */}
-      <div className={`px-3 pt-3 pb-2 ${collapsed ? 'flex justify-center' : ''}`}>
+      <div className={`px-3 pt-1 pb-3 ${collapsed ? 'flex justify-center' : ''}`}>
         <button
           onClick={() => {
             onOpenNewTask(activePage === 'company' && activeCompanyId ? { companyId: activeCompanyId } : undefined);
             onCloseMobile();
           }}
-          className={`flex items-center justify-center gap-2 rounded-lg border border-[#E2E4ED] bg-[#FAFBFD] text-xs font-semibold text-[#171923] transition-colors hover:border-[#C9CEE0] hover:bg-[#F4F2FE] hover:text-[#4F3BB8] dark:border-[#262B3A] dark:bg-[#171A24] dark:text-[#EEF0F4] dark:hover:border-[#7661E2]/50 dark:hover:bg-[#7661E2]/15 cursor-pointer ${
-            collapsed ? 'h-9 w-9 p-0' : 'w-full px-3 py-2'
+          className={`flex items-center justify-center gap-2 rounded-lg border border-[#E5E7EE] bg-white text-xs font-medium text-[#14151A] transition-colors hover:border-[#D1D5E0] hover:bg-[#F7F8FA] dark:border-[#232630] dark:bg-[#15171E] dark:text-[#EDEEF2] dark:hover:bg-[#1A1D26] cursor-pointer ${
+            collapsed ? 'h-9 w-9 p-0' : 'w-full px-3 py-1.5'
           }`}
           title="Add Task"
         >
-          <Plus className="h-3.5 w-3.5 shrink-0" />
+          <Plus className="h-3.5 w-3.5 shrink-0 text-[#6B7280] dark:text-[#8E96AA]" />
           {!collapsed && <span className="whitespace-nowrap">New task</span>}
         </button>
       </div>
@@ -158,22 +164,24 @@ export function Sidebar({
                 key={item.id}
                 onClick={() => handleNav(item.id)}
                 title={collapsed ? item.label : undefined}
-                className={`group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
+                className={`group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors cursor-pointer ${
                   collapsed ? 'justify-center px-0' : ''
                 } ${
                   isActive
-                    ? 'bg-[#F4F2FE] text-[#4F3BB8] dark:bg-[#7661E2]/18 dark:text-[#CFC6FD]'
-                    : 'text-[#4B5565] hover:bg-[#F5F6FA] hover:text-[#171923] dark:text-[#9CA5B8] dark:hover:bg-[#1A1E29] dark:hover:text-[#EEF0F4]'
+                    ? 'bg-[#EFF0F4] text-[#14151A] dark:bg-[#191B23] dark:text-[#F5F6F8]'
+                    : 'text-[#5A6070] hover:bg-[#F4F5F8] hover:text-[#14151A] dark:text-[#8E95A8] dark:hover:bg-[#15171F] dark:hover:text-[#EDEEF2]'
                 }`}
               >
-                <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#624CD4] dark:text-[#B7A9FA]' : 'text-[#848CA0] group-hover:text-[#4B5565] dark:group-hover:text-[#CBD5E1]'}`} />
+                <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#624CD4] dark:text-[#A99BF8]' : 'text-[#8C92A3] group-hover:text-[#5A6070] dark:group-hover:text-[#C4C9D6]'}`} />
                 {!collapsed && <span className="flex-1 truncate text-left whitespace-nowrap">{item.label}</span>}
                 {!collapsed && item.badge && (
                   <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${
                       item.id === 'notifications'
-                        ? 'bg-red-500 text-white'
-                        : 'bg-[#EAE6FD] text-[#4F3BB8] dark:bg-[#7661E2]/25 dark:text-[#CFC6FD]'
+                        ? 'bg-[#14151A] text-white dark:bg-[#EDEEF2] dark:text-[#0C0D10]'
+                        : item.id === 'team'
+                          ? 'bg-[#F4F2FE] text-[#5B45D6] dark:bg-[#7661E2]/20 dark:text-[#CFC6FD]'
+                          : 'text-[#6B7280] dark:text-[#8E95A8]'
                     }`}
                   >
                     {item.badge}
@@ -204,8 +212,8 @@ export function Sidebar({
                   collapsed ? 'justify-center px-0' : ''
                 } ${
                   isActive
-                    ? 'bg-[#F4F2FE] text-[#171923] dark:bg-[#7661E2]/18 dark:text-[#EEF0F4]'
-                    : 'text-[#4B5565] hover:bg-[#F5F6FA] hover:text-[#171923] dark:text-[#9CA5B8] dark:hover:bg-[#1A1E29] dark:hover:text-[#EEF0F4]'
+                    ? 'bg-[#EFF0F4] text-[#14151A] dark:bg-[#191B23] dark:text-[#F5F6F8]'
+                    : 'text-[#5A6070] hover:bg-[#F4F5F8] hover:text-[#14151A] dark:text-[#8E95A8] dark:hover:bg-[#15171F] dark:hover:text-[#EDEEF2]'
                 }`}
               >
                 <CompanyMark company={company} size="sm" />
@@ -222,16 +230,16 @@ export function Sidebar({
       </div>
 
       {/* Bottom settings & user profile */}
-      <div className="border-t border-[#F0F1F6] p-3 space-y-1.5 dark:border-[#1E2230]">
+      <div className="border-t border-[#ECEEF2] p-3 space-y-1 dark:border-[#1B1D24]">
         <button
           onClick={() => handleNav('settings')}
           title={collapsed ? 'Settings' : undefined}
-          className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
+          className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors cursor-pointer ${
             collapsed ? 'justify-center px-0' : ''
           } ${
             activePage === 'settings'
-              ? 'bg-[#F4F2FE] text-[#4F3BB8] dark:bg-[#7661E2]/18 dark:text-[#CFC6FD]'
-              : 'text-[#4B5565] hover:bg-[#F5F6FA] hover:text-[#171923] dark:text-[#9CA5B8] dark:hover:bg-[#1A1E29] dark:hover:text-[#EEF0F4]'
+              ? 'bg-[#EFF0F4] text-[#14151A] dark:bg-[#191B23] dark:text-[#F5F6F8]'
+              : 'text-[#5A6070] hover:bg-[#F4F5F8] hover:text-[#14151A] dark:text-[#8E95A8] dark:hover:bg-[#15171F] dark:hover:text-[#EDEEF2]'
           }`}
         >
           <Settings className="h-4 w-4 shrink-0 text-[#848CA0]" />
@@ -307,7 +315,7 @@ export function Sidebar({
                 Switch perspective (Demo Mode)
               </p>
               <div className="custom-scrollbar max-h-64 overflow-y-auto space-y-0.5">
-                {state.employees.map((emp) => (
+                {state.employees.filter((e) => e.accessStatus !== 'pending' && e.accessStatus !== 'rejected').map((emp) => (
                   <button
                     key={emp.id}
                     onClick={() => {

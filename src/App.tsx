@@ -5,10 +5,11 @@ import { INITIAL_FILTERS, NavPage, TaskFilters, TaskStatus, TaskViewMode } from 
 import { StoreProvider, useStore } from '@/src/context/StoreContext';
 import { ErrorBoundary } from '@/src/components/ErrorBoundary';
 import { AuthScreen } from '@/src/components/auth/AuthScreen';
+import { AccessLounge } from '@/src/components/auth/AccessLounge';
 import { Sidebar } from '@/src/components/layout/Sidebar';
 import { TopHeader } from '@/src/components/layout/TopHeader';
 import { MobileBottomNav } from '@/src/components/layout/MobileBottomNav';
-import { filterAccessibleTasks } from '@/src/lib/utils';
+import { canAccessCompany, filterAccessibleTasks, isScopedComplianceRole } from '@/src/lib/utils';
 import { ToastContainer } from '@/src/components/ui/Primitives';
 import { NorthSyncLogo } from '@/src/components/ui/NorthSyncLogo';
 import { MasterDashboard } from '@/src/pages/MasterDashboard';
@@ -25,6 +26,8 @@ import { TaskGanttRoadmap } from '@/src/components/tasks/TaskGanttRoadmap';
 import { CreateTaskModal } from '@/src/components/modals/CreateTaskModal';
 import { TaskDetailDrawer } from '@/src/components/modals/TaskDetailDrawer';
 import { CommandPalette } from '@/src/components/modals/CommandPalette';
+import { CalendarSyncModal } from '@/src/components/modals/CalendarSyncModal';
+import { CalendarSyncButton } from '@/src/components/calendar/CalendarSyncButton';
 
 function AppShell() {
   const {
@@ -35,6 +38,7 @@ function AppShell() {
     isDemoMode,
     workspaceNeedsSetup,
     workspaceLoading,
+    currentMemberStatus,
     initializeWorkspace,
     enterDemoMode,
     signOutUser,
@@ -56,6 +60,7 @@ function AppShell() {
   const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [newTaskPreset, setNewTaskPreset] = useState<{ companyId?: string; status?: TaskStatus }>({});
   const [commandOpen, setCommandOpen] = useState(false);
+  const [calendarSyncOpen, setCalendarSyncOpen] = useState(false);
 
   const navigate = (page: NavPage, companyId?: string | null) => {
     setActivePage(page);
@@ -73,7 +78,7 @@ function AppShell() {
   };
 
   // Loading gate
-  if (!authReady || workspaceLoading) {
+  if (!authReady || workspaceLoading || (!isDemoMode && authUser && !workspaceNeedsSetup && currentMemberStatus === 'loading')) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#F6F6FA] text-[#171923] dark:bg-[#0D0F14] dark:text-[#EEF0F4]">
         <NorthSyncLogo size="xl" className="mb-4" />
@@ -90,6 +95,16 @@ function AppShell() {
     return (
       <>
         <AuthScreen />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  // Access Lounge waiting list for new/declined accounts
+  if (!isDemoMode && authUser && !workspaceNeedsSetup && (currentMemberStatus === 'pending' || currentMemberStatus === 'rejected')) {
+    return (
+      <>
+        <AccessLounge />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
     );
@@ -127,7 +142,7 @@ function AppShell() {
               <div>
                 <p className="text-sm font-semibold">Initialize with 6 Companies + Starter Data</p>
                 <p className="text-xs text-white/80">
-                  Creates Northvale, VSE Capitals, Integra, Nexa, Honeyverse, 4 workflows, and starter tasks.
+                  Creates VSE Capitals, Northvale, Northvale Capital Partners, HoneyVerse, Integra Switchgear, Nexa Global, 4 workflows, and starter tasks.
                 </p>
               </div>
               <Sparkles className="h-4 w-4 shrink-0 ml-3" />
@@ -179,7 +194,7 @@ function AppShell() {
     );
 
   return (
-    <div className="flex min-h-screen bg-[#F6F6FA] text-[#171923] dark:bg-[#0D0F14] dark:text-[#EEF0F4]">
+    <div className="flex min-h-screen bg-[#FAFAFB] text-[#14151A] dark:bg-[#0C0D10] dark:text-[#EDEEF2]">
       <Sidebar
         activePage={activePage}
         activeCompanyId={activeCompanyId}
@@ -254,37 +269,43 @@ function AppShell() {
                         {calendarViewMode === 'calendar' ? 'Master Deadline Calendar' : 'Cross-Company Gantt Roadmap'}
                       </h2>
                       <p className="text-xs text-[#647087] dark:text-[#9AA3B5]">
-                        {calendarViewMode === 'calendar'
-                          ? 'Scheduled task deadlines across all six NorthSync companies.'
-                          : 'Drag task bars to reschedule or drag edges to adjust duration across all six NorthSync companies.'}
+                        {isScopedComplianceRole(currentUser.role)
+                          ? 'Scheduled task deadlines for your assigned company account.'
+                          : calendarViewMode === 'calendar'
+                            ? 'Scheduled task deadlines across all six NorthSync companies.'
+                            : 'Drag task bars to reschedule or drag edges to adjust duration across all six NorthSync companies.'}
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-1 rounded-lg border border-[#E6E7EF] bg-white p-1 dark:border-[#242938] dark:bg-[#151821]">
-                      <button
-                        type="button"
-                        onClick={() => setCalendarViewMode('calendar')}
-                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                          calendarViewMode === 'calendar'
-                            ? 'bg-[#F4F2FE] text-[#4F3BB8] dark:bg-[#7661E2]/20 dark:text-[#CFC6FD]'
-                            : 'text-[#647087] hover:text-[#171923] dark:text-[#9AA3B5]'
-                        }`}
-                      >
-                        <CalendarIcon className="h-3.5 w-3.5" />
-                        <span>Calendar</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCalendarViewMode('roadmap')}
-                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                          calendarViewMode === 'roadmap'
-                            ? 'bg-[#F4F2FE] text-[#4F3BB8] dark:bg-[#7661E2]/20 dark:text-[#CFC6FD]'
-                            : 'text-[#647087] hover:text-[#171923] dark:text-[#9AA3B5]'
-                        }`}
-                      >
-                        <GanttChartSquare className="h-3.5 w-3.5" />
-                        <span>Gantt Roadmap</span>
-                      </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CalendarSyncButton onOpenModal={() => setCalendarSyncOpen(true)} />
+
+                      <div className="flex items-center gap-1 rounded-lg border border-[#E6E7EF] bg-white p-1 dark:border-[#242938] dark:bg-[#151821]">
+                        <button
+                          type="button"
+                          onClick={() => setCalendarViewMode('calendar')}
+                          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                            calendarViewMode === 'calendar'
+                              ? 'bg-[#F4F2FE] text-[#4F3BB8] dark:bg-[#7661E2]/20 dark:text-[#CFC6FD]'
+                              : 'text-[#647087] hover:text-[#171923] dark:text-[#9AA3B5]'
+                          }`}
+                        >
+                          <CalendarIcon className="h-3.5 w-3.5" />
+                          <span>Calendar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCalendarViewMode('roadmap')}
+                          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                            calendarViewMode === 'roadmap'
+                              ? 'bg-[#F4F2FE] text-[#4F3BB8] dark:bg-[#7661E2]/20 dark:text-[#CFC6FD]'
+                              : 'text-[#647087] hover:text-[#171923] dark:text-[#9AA3B5]'
+                          }`}
+                        >
+                          <GanttChartSquare className="h-3.5 w-3.5" />
+                          <span>Gantt Roadmap</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                   {calendarViewMode === 'calendar' ? (
@@ -301,11 +322,19 @@ function AppShell() {
 
               {activePage === 'notifications' && <NotificationsPage onOpenTask={setSelectedTaskId} />}
 
-              {activePage === 'company' && activeCompanyId && (
+              {activePage === 'company' && activeCompanyId && canAccessCompany(currentUser, activeCompanyId) && (
                 <CompanyWorkspace
                   companyId={activeCompanyId}
                   onSelectTask={setSelectedTaskId}
                   onOpenNewTask={openNewTask}
+                />
+              )}
+              {activePage === 'company' && activeCompanyId && !canAccessCompany(currentUser, activeCompanyId) && (
+                <MasterDashboard
+                  onOpenCompany={openCompany}
+                  onOpenTask={setSelectedTaskId}
+                  onOpenNewTask={openNewTask}
+                  onNavigate={(p) => navigate(p)}
                 />
               )}
 
@@ -335,6 +364,14 @@ function AppShell() {
         onNavigate={navigate}
         onOpenTask={setSelectedTaskId}
         onOpenNewTask={() => openNewTask(activePage === 'company' && activeCompanyId ? { companyId: activeCompanyId } : undefined)}
+      />
+
+      {/* Google Calendar Sync Confirmation Modal */}
+      <CalendarSyncModal
+        open={calendarSyncOpen}
+        onClose={() => setCalendarSyncOpen(false)}
+        tasks={calendarTasks}
+        heading="Sync Calendar to Google Calendar"
       />
 
       {/* Mobile Bottom Navigation */}

@@ -1,9 +1,10 @@
-import { ActivityAction, ActivityEvent, Company, Employee, Task, TaskPriority, TaskStatus } from '@/src/types/models';
+import { ActivityAction, ActivityEvent, Company, Employee, Task, TaskPriority, TaskStatus, UserRole } from '@/src/types/models';
 import { jsPDF } from 'jspdf';
 
 export const STATUS_ORDER: TaskStatus[] = [
   'briefing',
   'pending',
+  'content_writing',
   'in_progress',
   'under_review',
   'changes_required',
@@ -44,6 +45,16 @@ export const STATUS_META: Record<TaskStatus, StatusMeta> = {
     borderColor: '#DBEAFE',
     darkText: '#93C5FD',
     darkBg: 'rgba(59,130,246,0.15)',
+  },
+  content_writing: {
+    label: 'Content Writing',
+    shortLabel: 'Writing',
+    dotColor: '#0D9488',
+    textColor: '#0F766E',
+    softBg: '#F0FDFA',
+    borderColor: '#CCFBF1',
+    darkText: '#5EEAD4',
+    darkBg: 'rgba(13,148,136,0.16)',
   },
   in_progress: {
     label: 'In Progress',
@@ -143,6 +154,7 @@ export const ACTION_LABELS: Record<ActivityAction, string> = {
   status_changed: 'Status updated',
   approval_requested: 'Approval requested',
   approval_nudged: 'Reviewer nudged',
+  approval_escalated: 'SLA escalated',
   design_approved: 'Design approved',
   task_approved: 'Task approved',
   changes_requested: 'Changes requested',
@@ -170,6 +182,7 @@ export const DEPARTMENTS = [
 
 export const ROLES = [
   'Director',
+  'Manager',
   'Administrator',
   'Chartered Accountant (CA)',
   'Company Secretary (CS)',
@@ -499,27 +512,102 @@ export function diffDaysBetween(startKey: string, endKey: string): number {
   return Math.round((ms2 - ms1) / (1000 * 60 * 60 * 24));
 }
 
-export function canAccessCompany(employee: Employee, companyId: string): boolean {
-  if (employee.permissions.canViewAllCompanies) return true;
-  if (employee.role === 'Director' || employee.role === 'Administrator') return true;
-  return employee.companyIds.includes(companyId);
+const COMPANY_SHORTCODE_ORDER: Record<string, number> = {
+  VSE: 0,
+  NV: 1,
+  NCP: 2,
+  HNY: 3,
+  INT: 4,
+  NXG: 5,
+};
+
+const COMPANY_ID_ORDER: Record<string, number> = {
+  'comp-vse': 0,
+  'comp-northvale': 1,
+  'comp-ncp': 2,
+  'comp-honeyverse': 3,
+  'comp-integra': 4,
+  'comp-nexa': 5,
+};
+
+export function normalizeCompanyName(name: string): string {
+  if (!name) return name;
+  return name.toLowerCase() === 'honeyverse' ? 'HoneyVerse' : name;
 }
 
-export function filterAccessibleTasks(tasks: Task[], employee: Employee): Task[] {
-  if (
-    employee.permissions.canViewAllCompanies ||
+export function sortCompanies(companies: Company[]): Company[] {
+  const rank = (c: Company): number => {
+    if (c.shortCode && c.shortCode in COMPANY_SHORTCODE_ORDER) {
+      return COMPANY_SHORTCODE_ORDER[c.shortCode];
+    }
+    if (c.id in COMPANY_ID_ORDER) {
+      return COMPANY_ID_ORDER[c.id];
+    }
+    return 100;
+  };
+  return [...companies].sort((a, b) => {
+    const diff = rank(a) - rank(b);
+    if (diff !== 0) return diff;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+export function isScopedComplianceRole(role: UserRole): boolean {
+  return role === 'Chartered Accountant (CA)' || role === 'Company Secretary (CS)';
+}
+
+export function isManagerOrDirector(employee: Employee): boolean {
+  return (
     employee.role === 'Director' ||
-    employee.role === 'Administrator'
-  ) {
-    return tasks;
-  }
-  return tasks.filter(
-    (t) =>
-      employee.companyIds.includes(t.companyId) ||
-      t.assignedToId === employee.id ||
-      t.requestedById === employee.id ||
-      t.reviewerId === employee.id
+    employee.role === 'Manager' ||
+    employee.role === 'Administrator' ||
+    employee.permissions.canManageUsers
   );
 }
 
+export function getDefaultPermissionsForRole(role: UserRole): Employee['permissions'] {
+  if (role === 'Director' || role === 'Manager') {
+    return {
+      canApproveFinal: true,
+      canManageUsers: true,
+      canManageCompanies: true,
+      canViewAllCompanies: true,
+    };
+  }
+  if (role === 'Administrator') {
+    return {
+      canApproveFinal: false,
+      canManageUsers: true,
+      canManageCompanies: true,
+      canViewAllCompanies: true,
+    };
+  }
+  if (isScopedComplianceRole(role)) {
+    return {
+      canApproveFinal: true,
+      canManageUsers: false,
+      canManageCompanies: false,
+      canViewAllCompanies: false,
+    };
+  }
+  return {
+    canApproveFinal: false,
+    canManageUsers: false,
+    canManageCompanies: false,
+    canViewAllCompanies: true,
+  };
+}
 
+export function canAccessCompany(employee: Employee, companyId: string): boolean {
+  if (isScopedComplianceRole(employee.role)) {
+    return employee.companyIds.includes(companyId);
+  }
+  return true;
+}
+
+export function filterAccessibleTasks(tasks: Task[], employee: Employee): Task[] {
+  if (isScopedComplianceRole(employee.role)) {
+    return tasks.filter((t) => employee.companyIds.includes(t.companyId));
+  }
+  return tasks;
+}

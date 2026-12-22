@@ -3,8 +3,10 @@ import { AlertTriangle, BellRing, Building2, Clock, Download, FileSpreadsheet, F
 import { useStore } from '@/src/context/StoreContext';
 import {
   ACTION_LABELS,
+  canAccessCompany,
   exportSummaryToCSV,
   exportSummaryToPDF,
+  filterAccessibleTasks,
   formatDurationInStage,
   formatLongDate,
   formatTime,
@@ -12,6 +14,7 @@ import {
   getHoursInStage,
   getTodayDateKey,
   offsetDateKey,
+  sortCompanies,
 } from '@/src/lib/utils';
 import { Avatar, CompanyMark, EmptyState } from '@/src/components/ui/Primitives';
 
@@ -23,7 +26,7 @@ type DatePreset = 'today' | 'yesterday' | 'week' | 'month' | 'custom';
 type SummaryView = 'employee' | 'company' | 'department' | 'timeline';
 
 export function DailySummaryPage({ onOpenTask }: DailySummaryPageProps) {
-  const { state, getEmployee, getCompany, showToast, nudgeTaskReviewer } = useStore();
+  const { state, currentUser, getEmployee, getCompany, showToast, nudgeTaskReviewer } = useStore();
   const tz = state.settings.timezone;
   const todayKey = getTodayDateKey(tz);
 
@@ -80,7 +83,7 @@ export function DailySummaryPage({ onOpenTask }: DailySummaryPageProps) {
 
   const stalledApprovals = useMemo(() => {
     const threshold = Math.max(1, state.settings.stalledApprovalHours || 2);
-    return state.tasks
+    return filterAccessibleTasks(state.tasks, currentUser)
       .filter((t) => {
         if (t.archived) return false;
         if (companyFilter !== 'all' && t.companyId !== companyFilter) return false;
@@ -88,7 +91,7 @@ export function DailySummaryPage({ onOpenTask }: DailySummaryPageProps) {
         return getHoursInStage(t.stageEnteredAt) >= threshold;
       })
       .sort((a, b) => getHoursInStage(b.stageEnteredAt) - getHoursInStage(a.stageEnteredAt));
-  }, [state.tasks, state.settings.stalledApprovalHours, companyFilter]);
+  }, [state.tasks, currentUser, state.settings.stalledApprovalHours, companyFilter]);
 
   const groupedByEmployee = useMemo(() => {
     const map = new Map<string, typeof filteredEvents>();
@@ -137,15 +140,15 @@ export function DailySummaryPage({ onOpenTask }: DailySummaryPageProps) {
   };
 
   return (
-    <div className="mx-auto max-w-[1360px] space-y-5 p-4 lg:p-6">
+    <div className="mx-auto max-w-[1320px] space-y-6 px-4 py-6 lg:px-8">
       {/* Header + Export buttons */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h2 className="font-display text-2xl font-bold tracking-tight text-[#171923] dark:text-[#EEF0F4]">
-            Director&apos;s Daily Summary
+          <h2 className="font-display text-xl font-semibold tracking-tight text-[#14151A] dark:text-[#EDEEF2]">
+            Daily Summary
           </h2>
-          <p className="mt-0.5 text-xs text-[#647087] dark:text-[#9AA3B5]">
-            Automatic append-only log of every task created, started, reviewed, approved, handed over, or published across all companies.
+          <p className="mt-1 text-xs text-[#8A909E]">
+            Append-only log of activity across all companies, including stalled reviews and SLA breaches.
           </p>
         </div>
 
@@ -153,7 +156,7 @@ export function DailySummaryPage({ onOpenTask }: DailySummaryPageProps) {
           <button
             onClick={handleCSV}
             disabled={filteredEvents.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E7EF] bg-white px-3.5 py-2 text-xs font-semibold text-[#334155] transition-colors hover:bg-[#F5F6FA] disabled:opacity-45 dark:border-[#262B3A] dark:bg-[#151821] dark:text-[#CBD5E1] cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#ECEEF2] bg-white px-3 py-1.5 text-xs font-medium text-[#14151A] transition-colors hover:bg-[#F5F6F8] disabled:opacity-45 dark:border-[#1F222C] dark:bg-[#111216] dark:text-[#EDEEF2] cursor-pointer"
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
             Export CSV
@@ -161,7 +164,7 @@ export function DailySummaryPage({ onOpenTask }: DailySummaryPageProps) {
           <button
             onClick={handlePDF}
             disabled={filteredEvents.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#624CD4] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#533FC0] disabled:opacity-45 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#14151A] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#23252E] disabled:opacity-45 dark:bg-[#EDEEF2] dark:text-[#111216] dark:hover:bg-white cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
             Export PDF
@@ -170,23 +173,23 @@ export function DailySummaryPage({ onOpenTask }: DailySummaryPageProps) {
       </div>
 
       {/* Filters toolbar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-[#E6E7EF] bg-white p-3.5 lg:flex-row lg:items-center lg:justify-between dark:border-[#242938] dark:bg-[#151821]">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex items-center gap-1 rounded-lg bg-[#EEF0F5] p-1 dark:bg-[#1A1E29]">
+          <div className="flex items-center gap-0.5 rounded-lg border border-[#ECEEF2] bg-[#FAFAFB] p-0.5 dark:border-[#1B1D24] dark:bg-[#0C0D10]">
             {[
               { id: 'today', label: 'Today' },
               { id: 'yesterday', label: 'Yesterday' },
               { id: 'week', label: 'This Week' },
               { id: 'month', label: 'This Month' },
-              { id: 'custom', label: 'Custom Date' },
+              { id: 'custom', label: 'Custom' },
             ].map((p) => (
               <button
                 key={p.id}
                 onClick={() => setPreset(p.id as DatePreset)}
                 className={`rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
                   preset === p.id
-                    ? 'bg-white text-[#171923] shadow-xs dark:bg-[#252A39] dark:text-[#EEF0F4]'
-                    : 'text-[#606A7E] hover:text-[#171923] dark:text-[#96A0B5]'
+                    ? 'bg-white text-[#14151A] shadow-xs dark:bg-[#181A22] dark:text-[#EDEEF2]'
+                    : 'text-[#8A909E] hover:text-[#14151A] dark:hover:text-[#EDEEF2]'
                 }`}
               >
                 {p.label}
@@ -199,7 +202,7 @@ export function DailySummaryPage({ onOpenTask }: DailySummaryPageProps) {
               type="date"
               value={customDate}
               onChange={(e) => setCustomDate(e.target.value)}
-              className="rounded-lg border border-[#E6E7EF] bg-[#FAFBFD] px-2.5 py-1.5 text-xs focus:border-[#7661E2] focus:outline-none dark:border-[#2A3042] dark:bg-[#1C202D] dark:text-[#EEF0F4]"
+              className="rounded-lg border border-[#ECEEF2] bg-white px-2.5 py-1.5 text-xs focus:border-[#624CD4] focus:outline-none dark:border-[#1F222C] dark:bg-[#111216] dark:text-[#EDEEF2]"
             />
           )}
         </div>
@@ -207,10 +210,10 @@ export function DailySummaryPage({ onOpenTask }: DailySummaryPageProps) {
         <select
           value={companyFilter}
           onChange={(e) => setCompanyFilter(e.target.value)}
-          className="rounded-lg border border-[#E6E7EF] bg-[#FAFBFD] px-3 py-1.5 text-xs text-[#171923] focus:border-[#7661E2] focus:outline-none dark:border-[#2A3042] dark:bg-[#1C202D] dark:text-[#EEF0F4]"
+          className="rounded-lg border border-[#ECEEF2] bg-white px-3 py-1.5 text-xs text-[#14151A] focus:border-[#624CD4] focus:outline-none dark:border-[#1F222C] dark:bg-[#111216] dark:text-[#EDEEF2]"
         >
           <option value="all">All companies</option>
-          {state.companies.filter((c) => !c.archived).map((c) => (
+          {sortCompanies(state.companies.filter((c) => !c.archived && canAccessCompany(currentUser, c.id))).map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
             </option>
@@ -218,38 +221,38 @@ export function DailySummaryPage({ onOpenTask }: DailySummaryPageProps) {
         </select>
       </div>
 
-      {/* Live summary KPIs */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-[#E6E7EF] bg-white p-4 dark:border-[#242938] dark:bg-[#151821]">
-          <p className="text-xs text-[#647087] dark:text-[#9AA3B5]">Recorded activities</p>
-          <p className="mt-1 font-display text-2xl font-bold text-[#171923] tabular-nums dark:text-[#EEF0F4]">{metrics.total}</p>
+      {/* Unified hairline KPI strip */}
+      <div className="grid grid-cols-2 divide-x divide-y divide-[#ECEEF2] overflow-hidden rounded-xl border border-[#ECEEF2] bg-white sm:grid-cols-4 sm:divide-y-0 dark:divide-[#1B1D24] dark:border-[#1B1D24] dark:bg-[#111216]">
+        <div className="px-5 py-4">
+          <p className="text-[11px] font-medium text-[#8A909E]">Recorded activities</p>
+          <p className="mt-1 font-display text-2xl font-semibold text-[#14151A] tabular-nums dark:text-[#EDEEF2]">{metrics.total}</p>
         </div>
-        <div className="rounded-xl border border-[#E6E7EF] bg-white p-4 dark:border-[#242938] dark:bg-[#151821]">
-          <p className="text-xs text-[#647087] dark:text-[#9AA3B5]">Employees active</p>
-          <p className="mt-1 font-display text-2xl font-bold text-[#624CD4] tabular-nums dark:text-[#B7A9FA]">{metrics.activePeople}</p>
+        <div className="px-5 py-4">
+          <p className="text-[11px] font-medium text-[#8A909E]">Employees active</p>
+          <p className="mt-1 font-display text-2xl font-semibold text-[#14151A] tabular-nums dark:text-[#EDEEF2]">{metrics.activePeople}</p>
         </div>
-        <div className="rounded-xl border border-[#E6E7EF] bg-white p-4 dark:border-[#242938] dark:bg-[#151821]">
-          <p className="text-xs text-[#647087] dark:text-[#9AA3B5]">Companies covered</p>
-          <p className="mt-1 font-display text-2xl font-bold text-[#171923] tabular-nums dark:text-[#EEF0F4]">{metrics.companiesTouched}</p>
+        <div className="px-5 py-4">
+          <p className="text-[11px] font-medium text-[#8A909E]">Companies covered</p>
+          <p className="mt-1 font-display text-2xl font-semibold text-[#14151A] tabular-nums dark:text-[#EDEEF2]">{metrics.companiesTouched}</p>
         </div>
-        <div className="rounded-xl border border-[#E6E7EF] bg-white p-4 dark:border-[#242938] dark:bg-[#151821]">
-          <p className="text-xs text-[#647087] dark:text-[#9AA3B5]">Approvals / reviews</p>
-          <p className="mt-1 font-display text-2xl font-bold text-emerald-600 tabular-nums dark:text-emerald-400">{metrics.approvalsHandled}</p>
+        <div className="px-5 py-4">
+          <p className="text-[11px] font-medium text-[#8A909E]">Approvals / reviews</p>
+          <p className="mt-1 font-display text-2xl font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">{metrics.approvalsHandled}</p>
         </div>
       </div>
 
-      {/* Director Attention Strip: Idle Employees & Stalled Approvals */}
+      {/* Director Attention Strip: Idle Employees & SLA Breached Approvals */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-amber-200 bg-amber-50/55 p-4 dark:border-amber-500/30 dark:bg-amber-500/10">
+        <div className="rounded-xl border border-[#ECEEF2] bg-white p-4 dark:border-[#1B1D24] dark:bg-[#111216]">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-amber-900 dark:text-amber-300">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-              <h3 className="text-xs font-bold">Zero-activity employees ({idleEmployees.length})</h3>
+            <div className="flex items-center gap-2 text-[#14151A] dark:text-[#EDEEF2]">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+              <h3 className="text-xs font-semibold">Zero-activity employees ({idleEmployees.length})</h3>
             </div>
-            <span className="text-[11px] text-amber-800/80 dark:text-amber-200/80">{preset === 'today' ? 'Today' : 'Selected range'}</span>
+            <span className="text-[11px] text-[#8A909E]">{preset === 'today' ? 'Today' : 'Selected range'}</span>
           </div>
           {idleEmployees.length === 0 ? (
-            <p className="mt-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+            <p className="mt-2.5 text-xs text-emerald-600 dark:text-emerald-400">
               Every team member recorded activity during this period.
             </p>
           ) : (
@@ -257,12 +260,12 @@ export function DailySummaryPage({ onOpenTask }: DailySummaryPageProps) {
               {idleEmployees.map((emp) => (
                 <div
                   key={emp.id}
-                  className="inline-flex items-center gap-2 rounded-lg border border-amber-200/90 bg-white px-2.5 py-1.5 text-xs dark:border-amber-500/25 dark:bg-[#1B1F2C]"
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#ECEEF2] bg-[#FAFAFB] px-2.5 py-1.5 text-xs dark:border-[#1F222C] dark:bg-[#0E0F13]"
                 >
                   <Avatar employee={emp} size="xs" />
                   <div className="leading-tight">
-                    <p className="font-semibold text-[#171923] dark:text-[#EEF0F4]">{emp.name}</p>
-                    <p className="text-[10px] text-[#7B8396] dark:text-[#9AA3B5]">{emp.role}</p>
+                    <p className="font-medium text-[#14151A] dark:text-[#EDEEF2]">{emp.name}</p>
+                    <p className="text-[10px] text-[#8A909E]">{emp.role}</p>
                   </div>
                 </div>
               ))}
@@ -270,52 +273,52 @@ export function DailySummaryPage({ onOpenTask }: DailySummaryPageProps) {
           )}
         </div>
 
-        <div className="rounded-xl border border-red-200 bg-red-50/50 p-4 dark:border-red-500/30 dark:bg-red-500/10">
+        <div className="rounded-xl border border-[#ECEEF2] bg-white p-4 dark:border-[#1B1D24] dark:bg-[#111216]">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-red-900 dark:text-red-300">
-              <Hourglass className="h-4 w-4 shrink-0" />
-              <h3 className="text-xs font-bold">
-                Stalled approvals ({stalledApprovals.length})
+            <div className="flex items-center gap-2 text-[#14151A] dark:text-[#EDEEF2]">
+              <Hourglass className="h-4 w-4 shrink-0 text-red-500" />
+              <h3 className="text-xs font-semibold">
+                SLA breached approvals ({stalledApprovals.length})
               </h3>
             </div>
-            <span className="text-[11px] text-red-800/80 tabular-nums dark:text-red-200/80">
-              &ge; {state.settings.stalledApprovalHours || 2}h in stage
+            <span className="text-[11px] text-[#8A909E] tabular-nums">
+              &ge; {state.settings.stalledApprovalHours || 2}h SLA
             </span>
           </div>
           {stalledApprovals.length === 0 ? (
-            <p className="mt-2.5 text-xs text-emerald-700 dark:text-emerald-300">
-              No reviews or final approvals are currently stalled.
+            <p className="mt-2.5 text-xs text-emerald-600 dark:text-emerald-400">
+              All pending reviews are within the SLA window.
             </p>
           ) : (
-            <div className="mt-3 space-y-2 max-h-40 overflow-y-auto custom-scrollbar pr-1">
+            <div className="mt-3 divide-y divide-[#ECEEF2] max-h-40 overflow-y-auto custom-scrollbar pr-1 dark:divide-[#1B1D24]">
               {stalledApprovals.map((task) => {
                 const reviewer = getEmployee(task.reviewerId);
                 const comp = getCompany(task.companyId);
                 return (
                   <div
                     key={task.id}
-                    className="flex w-full items-center justify-between gap-2.5 rounded-lg border border-red-200/80 bg-white px-3 py-2 text-left text-xs transition-colors hover:border-red-300 dark:border-red-500/25 dark:bg-[#1B1F2C]"
+                    className="flex w-full items-center justify-between gap-2.5 py-2 text-left text-xs first:pt-0 last:pb-0"
                   >
                     <button
                       type="button"
                       onClick={() => onOpenTask(task.id)}
                       className="min-w-0 flex-1 text-left cursor-pointer"
                     >
-                      <p className="truncate font-semibold text-[#171923] hover:text-[#624CD4] dark:text-[#EEF0F4]">
-                        <span className="font-mono text-[#624CD4] mr-1.5 dark:text-[#B7A9FA]">{task.code}</span>
+                      <p className="truncate font-medium text-[#14151A] hover:text-[#624CD4] dark:text-[#EDEEF2]">
+                        <span className="font-mono text-[#8A909E] mr-1.5">{task.code}</span>
                         {task.title}
                       </p>
-                      <p className="mt-0.5 truncate text-[11px] text-[#647087] dark:text-[#9AA3B5]">
+                      <p className="mt-0.5 truncate text-[11px] text-[#8A909E]">
                         {comp?.name} · Awaiting {reviewer?.name || 'Director'}
                       </p>
                     </button>
-                    <span className="shrink-0 rounded-md bg-red-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-red-700 tabular-nums dark:bg-red-500/20 dark:text-red-300">
-                      {formatDurationInStage(task.stageEnteredAt)}
+                    <span className="shrink-0 font-mono text-[11px] font-medium text-red-600 tabular-nums dark:text-red-400">
+                      SLA · {formatDurationInStage(task.stageEnteredAt)}
                     </span>
                     <button
                       type="button"
                       onClick={() => nudgeTaskReviewer(task.id)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300 cursor-pointer"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#ECEEF2] bg-[#FAFAFB] px-2 py-1 text-[11px] font-medium text-[#4B5565] hover:text-[#14151A] dark:border-[#1F222C] dark:bg-[#161820] dark:text-[#CBD5E1] cursor-pointer"
                     >
                       <BellRing className="h-3 w-3" />
                       Nudge

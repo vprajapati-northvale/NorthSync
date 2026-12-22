@@ -10,7 +10,7 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
-import { AlertCircle, CheckSquare, Clock, Lock, MessageSquare, Plus } from 'lucide-react';
+import { AlertCircle, CheckSquare, Clock, Link2, Lock, MessageSquare, PenTool, Plus } from 'lucide-react';
 import { Task, TaskStatus } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
 import {
@@ -44,6 +44,10 @@ function KanbanCard({
   const overdue = isTaskOverdue(task, state.settings.timezone);
   const sub = getTaskSubtaskProgress(task);
   const commentCount = task.comments.reduce((acc, c) => acc + 1 + c.replies.length, 0);
+  const prereqs = (task.dependsOnTaskIds || [])
+    .map((id) => state.tasks.find((t) => t.id === id))
+    .filter((t): t is Task => Boolean(t));
+  const openPrereqs = prereqs.filter((p) => p.status !== 'completed');
 
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: task.id,
@@ -63,12 +67,12 @@ function KanbanCard({
       onClick={() => {
         if (!isDragging) onSelect();
       }}
-      className={`group rounded-xl border bg-white p-3 transition-all cursor-grab active:cursor-grabbing dark:bg-[#171A24] ${
+      className={`group rounded-xl border bg-white p-3.5 transition-all cursor-grab active:cursor-grabbing dark:bg-[#13151B] ${
         isOverlay
-          ? 'border-[#7661E2] shadow-xl shadow-slate-900/15 rotate-[1.2deg]'
+          ? 'border-[#624CD4] shadow-lg rotate-[0.8deg]'
           : isDragging
-            ? 'opacity-35 border-dashed border-[#7661E2]'
-            : 'border-[#E6E7EF] hover:border-[#C7CBE0] hover:shadow-sm dark:border-[#252A38] dark:hover:border-[#3A4258]'
+            ? 'opacity-30 border-dashed border-[#624CD4]'
+            : 'border-[#ECEEF2] hover:border-[#D3D7E2] dark:border-[#1E2028] dark:hover:border-[#2E3240]'
       }`}
     >
       {/* Top line: Task code + Assignee avatar (Linear style) */}
@@ -83,6 +87,18 @@ function KanbanCard({
           {task.isBlocked && (
             <span title={task.blockerNote || 'Blocked'} className="text-red-500">
               <AlertCircle className="h-3 w-3" />
+            </span>
+          )}
+          {prereqs.length > 0 && (
+            <span
+              title={
+                openPrereqs.length > 0
+                  ? `Waiting on ${openPrereqs.map((p) => p.code).join(', ')}`
+                  : `All ${prereqs.length} prerequisites complete`
+              }
+              className={openPrereqs.length > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-[#9AA0B0]'}
+            >
+              <Link2 className="h-3 w-3" />
             </span>
           )}
         </div>
@@ -101,6 +117,20 @@ function KanbanCard({
         <span aria-hidden="true">·</span>
         <span className="truncate">{task.category}</span>
       </div>
+
+      {/* Editorial snippet for Content Writing tasks */}
+      {(task.status === 'content_writing' || (task.category === 'Content' && (task.socialMedia?.caption || task.socialMedia?.script))) && (
+        <div className="mb-2.5 flex items-center gap-1.5 rounded-lg bg-[#F0FDFA] px-2 py-1 text-[11px] text-[#0F766E] dark:bg-teal-500/10 dark:text-teal-300">
+          <PenTool className="h-3 w-3 shrink-0" />
+          <span className="truncate">
+            {task.socialMedia?.caption || task.socialMedia?.script
+              ? task.socialMedia?.caption || task.socialMedia?.script
+              : task.socialMedia?.platform
+                ? `${task.socialMedia.platform}${task.socialMedia.contentFormat ? ` · ${task.socialMedia.contentFormat}` : ''} draft`
+                : 'Ready for content writer'}
+          </span>
+        </div>
+      )}
 
       {/* Subtask mini progress bar when task has subtasks */}
       {sub.total > 0 && (
@@ -174,16 +204,20 @@ function KanbanColumn({
   return (
     <div
       ref={setNodeRef}
-      className={`flex w-[276px] shrink-0 flex-col rounded-xl border transition-colors ${
+      className={`flex w-[272px] shrink-0 flex-col rounded-xl transition-colors ${
         isOver
-          ? 'border-[#7661E2] bg-[#F4F2FE]/60 dark:border-[#7661E2]/70 dark:bg-[#7661E2]/10'
-          : 'border-[#EAEBF2] bg-[#F8F9FC] dark:border-[#1E2230] dark:bg-[#13161F]'
+          ? 'bg-[#F2F0FE]/70 ring-1 ring-inset ring-[#624CD4]/35 dark:bg-[#624CD4]/10'
+          : 'bg-transparent'
       }`}
     >
       {/* Column header */}
       <div className="flex items-center justify-between px-3 py-2.5">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: meta.dotColor }} />
+          {status === 'content_writing' ? (
+            <PenTool className="h-3 w-3 shrink-0 text-[#0D9488] dark:text-teal-400" />
+          ) : (
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: meta.dotColor }} />
+          )}
           <h3 className="truncate text-xs font-semibold text-[#171923] dark:text-[#EEF0F4]">{meta.label}</h3>
           <span className="text-[11px] font-medium text-[#8B93A7] tabular-nums">{tasks.length}</span>
         </div>
@@ -197,11 +231,26 @@ function KanbanColumn({
       </div>
 
       {/* Cards */}
-      <div className="custom-scrollbar flex-1 space-y-2.5 overflow-y-auto px-2.5 pb-3 min-h-[240px] max-h-[calc(100vh-260px)]">
+      <div className="custom-scrollbar flex-1 space-y-2 overflow-y-auto px-1 pb-3 min-h-[240px] max-h-[calc(100vh-260px)]">
         {tasks.length === 0 ? (
-          <div className="flex h-20 items-center justify-center rounded-lg border border-dashed border-[#E2E4ED] text-[11px] text-[#9AA2B5] dark:border-[#242938] dark:text-[#636C80]">
-            Drop task here
-          </div>
+          status === 'content_writing' ? (
+            <button
+              type="button"
+              onClick={onQuickCreate}
+              className="flex h-20 w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-teal-200 bg-teal-50/40 px-3 text-[11px] font-medium text-teal-700 transition-colors hover:border-teal-300 hover:bg-teal-50 dark:border-teal-500/30 dark:bg-teal-500/5 dark:text-teal-300 cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1">
+                <Plus className="h-3 w-3" /> Add writing task
+              </span>
+              <span className="text-[10px] font-normal text-teal-600/80 dark:text-teal-400/75">
+                Assign copy, captions or scripts
+              </span>
+            </button>
+          ) : (
+            <div className="flex h-16 items-center justify-center rounded-xl border border-dashed border-[#E6E8EE] text-[11px] text-[#9AA0B0] dark:border-[#20232C] dark:text-[#5B6275]">
+              Empty
+            </div>
+          )
         ) : (
           tasks.map((task) => <KanbanCard key={task.id} task={task} onSelect={() => onSelectTask(task.id)} />)
         )}
@@ -224,6 +273,7 @@ export function KanbanBoard({ tasks, onSelectTask, onQuickCreate }: KanbanBoardP
     const map: Record<TaskStatus, Task[]> = {
       briefing: [],
       pending: [],
+      content_writing: [],
       in_progress: [],
       under_review: [],
       changes_required: [],

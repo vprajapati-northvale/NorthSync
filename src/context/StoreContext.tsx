@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -12,9 +12,11 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
+  AccessStatus,
   ActivityAction,
   ActivityEvent,
   AppSettings,
@@ -49,24 +51,80 @@ import {
 } from '@/src/data/seed';
 import {
   generateId,
+  getDefaultPermissionsForRole,
+  getHoursInStage,
   getNextRecurrenceDate,
   getTodayDateKey,
+  isScopedComplianceRole,
+  normalizeCompanyName,
+  sortCompanies,
   STATUS_META,
 } from '@/src/lib/utils';
 import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
+  clearCalendarAccessToken,
+  connectGoogleCalendar,
   db,
+  getCalendarAccessToken,
   googleProvider,
   handleFirestoreError,
   OperationType,
+  setCalendarAccessToken,
   stripUndefined,
   toIsoString,
   WORKSPACE_ID,
 } from '@/src/lib/firebase';
+import {
+  CalendarAuthError,
+  deleteTaskFromGoogleCalendar,
+  syncTasksToGoogleCalendar,
+  upsertTaskToGoogleCalendar,
+} from '@/src/lib/googleCalendar';
+import { filterAccessibleTasks } from '@/src/lib/utils';
 
 const STORAGE_KEY = 'norfolk_master_tracker_state_v2';
 const BROADCAST_CHANNEL = 'norfolk_master_tracker_sync_v2';
+const GCAL_PREFS_KEY = 'northsync_gcal_prefs_v1';
+
+export type CalendarSyncScope = 'my_tasks' | 'all_accessible';
+
+interface CalendarPrefs {
+  autoSync: boolean;
+  scope: CalendarSyncScope;
+  lastSyncedAt: string | null;
+}
+
+function loadCalendarPrefs(): CalendarPrefs {
+  try {
+    const raw = localStorage.getItem(GCAL_PREFS_KEY);
+    if (!raw) return { autoSync: false, scope: 'my_tasks', lastSyncedAt: null };
+    const parsed = JSON.parse(raw) as Partial<CalendarPrefs>;
+    return {
+      autoSync: Boolean(parsed.autoSync),
+      scope: parsed.scope === 'all_accessible' ? 'all_accessible' : 'my_tasks',
+      lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : null,
+    };
+  } catch {
+    return { autoSync: false, scope: 'my_tasks', lastSyncedAt: null };
+  }
+}
+
+function taskCalendarSignature(t: Task): string {
+  return [
+    t.code,
+    t.title,
+    t.companyId,
+    t.deadline || '',
+    t.startDate || '',
+    t.scheduledHour ?? '',
+    t.durationHours ?? '',
+    t.status,
+    t.priority,
+    t.archived ? '1' : '0',
+    t.assignedToId,
+  ].join('|');
+}
 
 export interface ToastMessage {
   id: string;
@@ -133,6 +191,8 @@ interface StoreContextValue {
   isDemoMode: boolean;
   workspaceNeedsSetup: boolean;
   workspaceLoading: boolean;
+  currentMemberStatus: 'loading' | AccessStatus;
+  myRequestNote: string;
   toasts: ToastMessage[];
   dismissToast: (id: string) => void;
   showToast: (toast: Omit<ToastMessage, 'id'>) => void;
@@ -142,6 +202,20 @@ interface StoreContextValue {
   enterDemoMode: () => void;
   exitDemoMode: () => void;
   initializeWorkspace: (includeSampleTasks: boolean) => Promise<void>;
+  updateMyAccessRequestNote: (note: string) => Promise<void>;
+  // Google Calendar auto-sync state & actions (OAuth token strictly in memory)
+  calendarConnected: boolean;
+  calendarAutoSync: boolean;
+  calendarSyncScope: CalendarSyncScope;
+  calendarSyncing: boolean;
+  calendarLastSyncedAt: string | null;
+  calendarNeedsReconnect: boolean;
+  enableCalendarAutoSync: (scope: CalendarSyncScope, runInitialSync?: boolean) => Promise<boolean>;
+  disableCalendarAutoSync: () => void;
+  setCalendarSyncScope: (scope: CalendarSyncScope) => void;
+  reconnectGoogleCalendar: () => Promise<boolean>;
+  markCalendarSynced: (isoTime?: string) => void;
+  notifyCalendarConnected: () => void;
   // Helpers
   getEmployee: (id?: string) => Employee | undefined;
   getCompany: (id?: string) => Company | undefined;
@@ -154,6 +228,7 @@ interface StoreContextValue {
   bulkApproveTasks: (taskIds: string[], comment?: string) => number;
   bulkRequestChangesTasks: (taskIds: string[], comment?: string) => number;
   nudgeTaskReviewer: (taskId: string) => void;
+  escalateOverdueApprovals: (opts?: { silent?: boolean }) => number;
   archiveTask: (taskId: string) => void;
   restoreTask: (taskId: string) => void;
   duplicateTask: (taskId: string) => Task | undefined;
@@ -205,6 +280,8 @@ interface StoreContextValue {
   toggleArchiveCompany: (companyId: string) => void;
   addEmployee: (name: string, email: string, role: UserRole, department: Department, companyIds: string[]) => void;
   updateEmployee: (employeeId: string, patch: Partial<Employee>) => void;
+  approveMemberRequest: (memberId: string, role: UserRole, department: Department, companyIds: string[]) => void;
+  rejectMemberRequest: (memberId: string) => void;
   addCategory: (category: string) => void;
   // Notifications & user
   markNotificationRead: (notificationId: string) => void;
@@ -226,6 +303,22 @@ function loadPersistedState(): AppState {
     }
     return {
       ...parsed,
+      companies: sortCompanies(
+        parsed.companies.map((c) => ({ ...c, name: normalizeCompanyName(c.name) }))
+      ),
+      employees: Array.isArray(parsed.employees)
+        ? parsed.employees.map((e) => {
+            const scoped = isScopedComplianceRole(e.role);
+            return {
+              ...e,
+              accessStatus: e.accessStatus || 'approved',
+              permissions: {
+                ...e.permissions,
+                canViewAllCompanies: scoped ? false : true,
+              },
+            };
+          })
+        : createInitialSeedState().employees,
       taskTemplates: Array.isArray(parsed.taskTemplates) ? parsed.taskTemplates : SEED_TASK_TEMPLATES,
       recurringRules: Array.isArray(parsed.recurringRules) ? parsed.recurringRules : createInitialSeedState().recurringRules,
       savedViews: Array.isArray(parsed.savedViews) ? parsed.savedViews : createInitialSeedState().savedViews,
@@ -258,11 +351,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [workspaceNeedsSetup, setWorkspaceNeedsSetup] = useState(false);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [currentMemberStatus, setCurrentMemberStatus] = useState<'loading' | AccessStatus>('loading');
+  const [myRequestNote, setMyRequestNote] = useState('');
+  const [myMemberScope, setMyMemberScope] = useState<{ role: UserRole; companyIds: string[] } | null>(null);
+
+  // Per-user Google Calendar auto-sync state (preferences only; OAuth token lives strictly in memory)
+  const [calendarPrefs, setCalendarPrefs] = useState<CalendarPrefs>(() => loadCalendarPrefs());
+  const [calendarConnected, setCalendarConnected] = useState<boolean>(() => Boolean(getCalendarAccessToken()));
+  const [calendarSyncing, setCalendarSyncing] = useState(false);
+  const [calendarNeedsReconnect, setCalendarNeedsReconnect] = useState(false);
+  const lastSyncedSignaturesRef = useRef<Map<string, string>>(new Map());
+  const snapshotsInitializedRef = useRef(false);
+  const autoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const channelRef = useRef<BroadcastChannel | null>(null);
   const skipBroadcastRef = useRef(false);
 
-  const isLiveMode = Boolean(authUser && authUser.emailVerified && !isDemoMode && !workspaceNeedsSetup);
+  const isLiveMode = Boolean(
+    authUser &&
+      authUser.emailVerified &&
+      !isDemoMode &&
+      !workspaceNeedsSetup &&
+      currentMemberStatus === 'approved'
+  );
 
   // Sync dark mode class on <html>
   useEffect(() => {
@@ -270,6 +381,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (state.settings.theme === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
   }, [state.settings.theme]);
+
+  // Persist non-sensitive Google Calendar auto-sync preference (never stores OAuth token)
+  useEffect(() => {
+    try {
+      localStorage.setItem(GCAL_PREFS_KEY, JSON.stringify(calendarPrefs));
+    } catch {
+      // ignore quota errors
+    }
+  }, [calendarPrefs]);
 
   // Persist local demo state when not in live mode
   useEffect(() => {
@@ -320,8 +440,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setAuthUser(user);
       setAuthError(null);
       if (!user) {
+        clearCalendarAccessToken();
         setWorkspaceNeedsSetup(false);
         setWorkspaceLoading(false);
+        setCurrentMemberStatus('loading');
+        setMyRequestNote('');
+        setMyMemberScope(null);
         setAuthReady(true);
         return;
       }
@@ -334,6 +458,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       setIsDemoMode(false);
       setWorkspaceLoading(true);
+      setCurrentMemberStatus('loading');
       try {
         // Save private PII doc strictly scoped to owning user
         const privPath = `users/${user.uid}/private/info`;
@@ -353,7 +478,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
 
         // Bootstrap admin marker for runtime admin email
-        if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
+        const isDir = user.email === BOOTSTRAPPED_ADMIN_EMAIL;
+        if (isDir) {
           const adminPath = `admins/${user.uid}`;
           const adminSnap = await getDoc(doc(db, 'admins', user.uid)).catch(() => null);
           if (!adminSnap || !adminSnap.exists()) {
@@ -366,70 +492,87 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        // Check if workspace root exists
-        const wsRef = doc(db, 'workspaces', WORKSPACE_ID);
-        let wsSnap = null;
-        try {
-          wsSnap = await getDoc(wsRef);
-        } catch {
-          // Non-admin user may not be a member yet — try creating self member profile below
-          wsSnap = null;
-        }
+        // Check own member profile first (works even for pending users without workspace read access)
+        const memberRef = doc(db, 'workspaces', WORKSPACE_ID, 'members', user.uid);
+        const mSnap = await getDoc(memberRef).catch(() => null);
 
-        if (!wsSnap || !wsSnap.exists()) {
-          if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
+        if (isDir) {
+          const wsRef = doc(db, 'workspaces', WORKSPACE_ID);
+          const wsSnap = await getDoc(wsRef).catch(() => null);
+          if (!wsSnap || !wsSnap.exists()) {
             setWorkspaceNeedsSetup(true);
+            setCurrentMemberStatus('approved');
           } else {
-            // Try registering as standard workspace member if workspace already exists
-            try {
-              const memberRef = doc(db, 'workspaces', WORKSPACE_ID, 'members', user.uid);
+            if (!mSnap || !mSnap.exists()) {
               await setDoc(memberRef, {
                 id: user.uid,
                 authUid: user.uid,
-                name: (user.displayName || user.email?.split('@')[0] || 'Team Member').slice(0, 100),
-                role: 'Operations Associate',
-                department: 'Operations',
-                initials: buildInitials(user.displayName || user.email || 'TM'),
+                name: (user.displayName || 'Vishal Prajapati').slice(0, 100),
+                role: 'Director',
+                department: 'Leadership',
+                initials: buildInitials(user.displayName || 'Vishal Prajapati'),
                 avatarBg: '#EAE6FD',
                 avatarText: '#4F3BB8',
                 companyIds: SEED_COMPANIES.map((c) => c.id),
-                canApproveFinal: false,
-                canManageUsers: false,
-                canManageCompanies: false,
-                canViewAllCompanies: false,
+                canApproveFinal: true,
+                canManageUsers: true,
+                canManageCompanies: true,
+                canViewAllCompanies: true,
+                accessStatus: 'approved',
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp(),
-              });
-              setWorkspaceNeedsSetup(false);
-            } catch {
-              setWorkspaceNeedsSetup(true);
+              }).catch((e) =>
+                handleFirestoreError(e, OperationType.CREATE, `workspaces/${WORKSPACE_ID}/members/${user.uid}`)
+              );
             }
+            setMyMemberScope({
+              role: (mSnap?.data()?.role || 'Director') as UserRole,
+              companyIds: Array.isArray(mSnap?.data()?.companyIds)
+                ? mSnap.data()?.companyIds
+                : SEED_COMPANIES.map((c) => c.id),
+            });
+            setWorkspaceNeedsSetup(false);
+            setCurrentMemberStatus('approved');
           }
-        } else {
-          // Ensure admin has a directory member record for current UID
-          const memberRef = doc(db, 'workspaces', WORKSPACE_ID, 'members', user.uid);
-          const mSnap = await getDoc(memberRef).catch(() => null);
-          if (!mSnap || !mSnap.exists()) {
-            const isDir = user.email === BOOTSTRAPPED_ADMIN_EMAIL;
-            await setDoc(memberRef, {
-              id: user.uid,
-              authUid: user.uid,
-              name: (user.displayName || (isDir ? 'Vishal Prajapati' : user.email?.split('@')[0] || 'Member')).slice(0, 100),
-              role: isDir ? 'Director' : 'Operations Associate',
-              department: isDir ? 'Leadership' : 'Operations',
-              initials: buildInitials(user.displayName || (isDir ? 'Vishal Prajapati' : 'TM')),
-              avatarBg: isDir ? '#EAE6FD' : '#DBEAFE',
-              avatarText: isDir ? '#4F3BB8' : '#1D4ED8',
-              companyIds: SEED_COMPANIES.map((c) => c.id),
-              canApproveFinal: isDir,
-              canManageUsers: isDir,
-              canManageCompanies: isDir,
-              canViewAllCompanies: isDir,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            }).catch((e) => handleFirestoreError(e, OperationType.CREATE, `workspaces/${WORKSPACE_ID}/members/${user.uid}`));
-          }
+        } else if (mSnap && mSnap.exists()) {
+          const md = mSnap.data();
+          const status = (md.accessStatus || 'approved') as AccessStatus;
+          setCurrentMemberStatus(status);
+          setMyRequestNote(typeof md.requestNote === 'string' ? md.requestNote : '');
+          setMyMemberScope({
+            role: (md.role || 'Operations Associate') as UserRole,
+            companyIds: Array.isArray(md.companyIds) ? md.companyIds : [],
+          });
           setWorkspaceNeedsSetup(false);
+        } else {
+          // Place new verified sign-in into the Access Lounge waiting list
+          const requestedAt = new Date().toISOString();
+          await setDoc(memberRef, {
+            id: user.uid,
+            authUid: user.uid,
+            name: (user.displayName || user.email?.split('@')[0] || 'Team Member').slice(0, 100),
+            role: 'Operations Associate',
+            department: 'Operations',
+            initials: buildInitials(user.displayName || user.email || 'TM'),
+            avatarBg: '#EAE6FD',
+            avatarText: '#4F3BB8',
+            companyIds: [],
+            canApproveFinal: false,
+            canManageUsers: false,
+            canManageCompanies: false,
+            canViewAllCompanies: false,
+            accessStatus: 'pending',
+            requestNote: '',
+            requestedAt,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }).catch((e) =>
+            handleFirestoreError(e, OperationType.CREATE, `workspaces/${WORKSPACE_ID}/members/${user.uid}`)
+          );
+          setMyRequestNote('');
+          setMyMemberScope({ role: 'Operations Associate', companyIds: [] });
+          setWorkspaceNeedsSetup(false);
+          setCurrentMemberStatus('pending');
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -443,12 +586,48 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return unsub;
   }, []);
 
-  // Live Firestore subscriptions when authenticated & workspace ready
+  // Listen to own member document in real time so pending users unlock the instant a manager approves them
   useEffect(() => {
     if (!authReady || !authUser || !authUser.emailVerified || isDemoMode || workspaceNeedsSetup) return;
+    const memberRef = doc(db, 'workspaces', WORKSPACE_ID, 'members', authUser.uid);
+    const unsub = onSnapshot(
+      memberRef,
+      (snap) => {
+        if (!snap.exists()) return;
+        const d = snap.data();
+        const isDir = authUser.email === BOOTSTRAPPED_ADMIN_EMAIL;
+        const status: AccessStatus = isDir ? 'approved' : ((d.accessStatus || 'approved') as AccessStatus);
+        setCurrentMemberStatus(status);
+        setMyRequestNote(typeof d.requestNote === 'string' ? d.requestNote : '');
+        setMyMemberScope({
+          role: (d.role || 'Operations Associate') as UserRole,
+          companyIds: Array.isArray(d.companyIds) ? d.companyIds : [],
+        });
+      },
+      () => {
+        // Ignore transient errors while workspace setup completes
+      }
+    );
+    return unsub;
+  }, [authReady, authUser, isDemoMode, workspaceNeedsSetup]);
+
+  // Live Firestore subscriptions when authenticated, approved & workspace ready
+  useEffect(() => {
+    if (
+      !authReady ||
+      !authUser ||
+      !authUser.emailVerified ||
+      isDemoMode ||
+      workspaceNeedsSetup ||
+      currentMemberStatus !== 'approved'
+    ) {
+      return;
+    }
 
     const basePath = `workspaces/${WORKSPACE_ID}`;
     const unsubs: Array<() => void> = [];
+    const scopedRole = myMemberScope ? isScopedComplianceRole(myMemberScope.role) : false;
+    const scopedCompanyIds = scopedRole ? (myMemberScope?.companyIds || []).slice(0, 30) : [];
 
     // 1. Workspace doc
     unsubs.push(
@@ -495,6 +674,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 canViewAllCompanies: Boolean(x.canViewAllCompanies),
               },
               weeklyCapacityHours: typeof x.weeklyCapacityHours === 'number' ? x.weeklyCapacityHours : 40,
+              accessStatus: (x.accessStatus || 'approved') as AccessStatus,
+              requestNote: typeof x.requestNote === 'string' ? x.requestNote : undefined,
+              requestedAt: typeof x.requestedAt === 'string' ? x.requestedAt : undefined,
+              approvedById: typeof x.approvedById === 'string' ? x.approvedById : undefined,
             };
           });
           if (employees.length > 0) {
@@ -518,7 +701,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             const x = d.data();
             return {
               id: d.id,
-              name: x.name,
+              name: normalizeCompanyName(x.name),
               shortCode: x.shortCode,
               color: x.color || '#7661E2',
               softBg: x.softBg || '#F4F2FE',
@@ -527,7 +710,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               createdAt: toIsoString(x.createdAt),
             };
           });
-          setState((prev) => ({ ...prev, companies }));
+          setState((prev) => ({ ...prev, companies: sortCompanies(companies) }));
         },
         (err) => handleFirestoreError(err, OperationType.LIST, `${basePath}/companies`)
       )
@@ -617,89 +800,118 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // 6. Tasks
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'workspaces', WORKSPACE_ID, 'tasks'), orderBy('updatedAt', 'desc'), limit(150)),
-        (snap) => {
-          const tasks: Task[] = snap.docs.map((d) => {
-            const x = d.data();
-            return {
-              id: d.id,
-              code: x.code,
-              title: x.title,
-              companyId: x.companyId,
-              department: x.department,
-              category: x.category,
-              briefing: x.briefing || '',
-              requestedById: x.requestedById || x.createdById || x.createdByUid,
-              assignedToId: x.assignedToId,
-              previousAssigneeIds: Array.isArray(x.previousAssigneeIds) ? x.previousAssigneeIds : [],
-              reviewerId: x.reviewerId,
-              nextAssigneeId: x.nextAssigneeId,
-              createdById: x.createdById || x.createdByUid,
-              createdAt: toIsoString(x.createdAt),
-              updatedAt: toIsoString(x.updatedAt),
-              stageEnteredAt: x.stageEnteredAt || toIsoString(x.updatedAt),
-              priority: x.priority || 'medium',
-              startDate: x.startDate || x.deadline,
-              deadline: x.deadline,
-              scheduledHour: x.scheduledHour,
-              durationHours: x.durationHours,
-              estimatedHours: Number(x.estimatedHours) || 0,
-              actualHours: Number(x.actualHours) || 0,
-              status: x.status || 'pending',
-              workflowTemplateId: x.workflowTemplateId,
-              currentStageIndex: x.currentStageIndex ?? 0,
-              requiresFinalApproval: Boolean(x.requiresFinalApproval),
-              approvalStatus: x.approvalStatus || 'none',
-              materiallyChangedSinceApproval: Boolean(x.materiallyChangedSinceApproval),
-              approvalHistory: Array.isArray(x.approvalHistory) ? x.approvalHistory : [],
-              subtasks: Array.isArray(x.subtasks) ? x.subtasks : [],
-              attachments: Array.isArray(x.attachments) ? x.attachments : [],
-              comments: Array.isArray(x.comments) ? x.comments : [],
-              socialMedia: x.socialMedia,
-              isBlocked: Boolean(x.isBlocked),
-              blockerNote: x.blockerNote,
-              completedAt: x.completedAt,
-              archived: Boolean(x.archived),
-              archivedAt: x.archivedAt,
-            };
-          });
-          setState((prev) => ({ ...prev, tasks }));
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, `${basePath}/tasks`)
-      )
-    );
+    // 6. Tasks (strictly company-scoped for CA/CS users)
+    if (scopedRole && scopedCompanyIds.length === 0) {
+      setState((prev) => ({ ...prev, tasks: [] }));
+    } else {
+      const tasksQuery = scopedRole
+        ? query(
+            collection(db, 'workspaces', WORKSPACE_ID, 'tasks'),
+            where('companyId', 'in', scopedCompanyIds),
+            limit(150)
+          )
+        : query(collection(db, 'workspaces', WORKSPACE_ID, 'tasks'), orderBy('updatedAt', 'desc'), limit(150));
 
-    // 7. Activities
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'workspaces', WORKSPACE_ID, 'activities'), orderBy('timestamp', 'desc'), limit(200)),
-        (snap) => {
-          const activities: ActivityEvent[] = snap.docs.map((d) => {
-            const x = d.data();
-            return {
-              id: d.id,
-              taskId: x.taskId,
-              taskCode: x.taskCode,
-              taskTitle: x.taskTitle,
-              companyId: x.companyId,
-              department: x.department,
-              actorId: x.actorId,
-              action: x.action,
-              summary: x.summary,
-              previousValue: x.previousValue,
-              newValue: x.newValue,
-              comment: x.comment,
-              timestamp: toIsoString(x.timestamp),
-            };
-          });
-          setState((prev) => ({ ...prev, activities }));
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, `${basePath}/activities`)
-      )
-    );
+      unsubs.push(
+        onSnapshot(
+          tasksQuery,
+          (snap) => {
+            const tasks: Task[] = snap.docs
+              .map((d) => {
+                const x = d.data();
+                return {
+                  id: d.id,
+                  code: x.code,
+                  title: x.title,
+                  companyId: x.companyId,
+                  department: x.department,
+                  category: x.category,
+                  briefing: x.briefing || '',
+                  requestedById: x.requestedById || x.createdById || x.createdByUid,
+                  assignedToId: x.assignedToId,
+                  previousAssigneeIds: Array.isArray(x.previousAssigneeIds) ? x.previousAssigneeIds : [],
+                  reviewerId: x.reviewerId,
+                  nextAssigneeId: x.nextAssigneeId,
+                  createdById: x.createdById || x.createdByUid,
+                  createdAt: toIsoString(x.createdAt),
+                  updatedAt: toIsoString(x.updatedAt),
+                  stageEnteredAt: x.stageEnteredAt || toIsoString(x.updatedAt),
+                  priority: x.priority || 'medium',
+                  startDate: x.startDate || x.deadline,
+                  deadline: x.deadline,
+                  scheduledHour: x.scheduledHour,
+                  durationHours: x.durationHours,
+                  estimatedHours: Number(x.estimatedHours) || 0,
+                  actualHours: Number(x.actualHours) || 0,
+                  status: x.status || 'pending',
+                  workflowTemplateId: x.workflowTemplateId,
+                  currentStageIndex: x.currentStageIndex ?? 0,
+                  requiresFinalApproval: Boolean(x.requiresFinalApproval),
+                  approvalStatus: x.approvalStatus || 'none',
+                  materiallyChangedSinceApproval: Boolean(x.materiallyChangedSinceApproval),
+                  approvalHistory: Array.isArray(x.approvalHistory) ? x.approvalHistory : [],
+                  subtasks: Array.isArray(x.subtasks) ? x.subtasks : [],
+                  attachments: Array.isArray(x.attachments) ? x.attachments : [],
+                  comments: Array.isArray(x.comments) ? x.comments : [],
+                  socialMedia: x.socialMedia,
+                  isBlocked: Boolean(x.isBlocked),
+                  blockerNote: x.blockerNote,
+                  dependsOnTaskIds: Array.isArray(x.dependsOnTaskIds) ? x.dependsOnTaskIds : [],
+                  completedAt: x.completedAt,
+                  archived: Boolean(x.archived),
+                  archivedAt: x.archivedAt,
+                };
+              })
+              .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+            setState((prev) => ({ ...prev, tasks }));
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, `${basePath}/tasks`)
+        )
+      );
+    }
+
+    // 7. Activities (strictly company-scoped for CA/CS users)
+    if (scopedRole && scopedCompanyIds.length === 0) {
+      setState((prev) => ({ ...prev, activities: [] }));
+    } else {
+      const activitiesQuery = scopedRole
+        ? query(
+            collection(db, 'workspaces', WORKSPACE_ID, 'activities'),
+            where('companyId', 'in', scopedCompanyIds),
+            limit(200)
+          )
+        : query(collection(db, 'workspaces', WORKSPACE_ID, 'activities'), orderBy('timestamp', 'desc'), limit(200));
+
+      unsubs.push(
+        onSnapshot(
+          activitiesQuery,
+          (snap) => {
+            const activities: ActivityEvent[] = snap.docs
+              .map((d) => {
+                const x = d.data();
+                return {
+                  id: d.id,
+                  taskId: x.taskId,
+                  taskCode: x.taskCode,
+                  taskTitle: x.taskTitle,
+                  companyId: x.companyId,
+                  department: x.department,
+                  actorId: x.actorId,
+                  action: x.action,
+                  summary: x.summary,
+                  previousValue: x.previousValue,
+                  newValue: x.newValue,
+                  comment: x.comment,
+                  timestamp: toIsoString(x.timestamp),
+                };
+              })
+              .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+            setState((prev) => ({ ...prev, activities }));
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, `${basePath}/activities`)
+        )
+      );
+    }
 
     // 8. Notifications
     unsubs.push(
@@ -777,7 +989,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [authReady, authUser, isDemoMode, workspaceNeedsSetup]);
+  }, [
+    authReady,
+    authUser,
+    isDemoMode,
+    workspaceNeedsSetup,
+    currentMemberStatus,
+    myMemberScope?.role,
+    myMemberScope?.companyIds.join(','),
+  ]);
 
   // Helper to persist Firestore docs cleanly without crashing UI
   const writeActivityFs = useCallback(
@@ -866,6 +1086,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         socialMedia: task.socialMedia,
         isBlocked: Boolean(task.isBlocked),
         blockerNote: task.blockerNote?.slice(0, 500),
+        dependsOnTaskIds: task.dependsOnTaskIds?.slice(0, 20),
         completedAt: task.completedAt,
         archived: task.archived ? true : undefined,
         archivedAt: task.archivedAt,
@@ -883,7 +1104,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, googleProvider);
+      const cred = GoogleAuthProvider.credentialFromResult(result);
+      if (cred?.accessToken) {
+        setCalendarAccessToken(cred.accessToken);
+        setCalendarConnected(true);
+        setCalendarNeedsReconnect(false);
+      }
       setIsDemoMode(false);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Sign-in cancelled or failed.');
@@ -891,10 +1118,265 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOutUser = useCallback(async () => {
+    clearCalendarAccessToken();
+    setCalendarConnected(false);
+    setCalendarNeedsReconnect(false);
+    snapshotsInitializedRef.current = false;
+    lastSyncedSignaturesRef.current.clear();
     await signOut(auth);
     setIsDemoMode(false);
     setWorkspaceNeedsSetup(false);
+    setCurrentMemberStatus('loading');
+    setMyRequestNote('');
+    setMyMemberScope(null);
   }, []);
+
+  const markCalendarSynced = useCallback((isoTime?: string) => {
+    const ts = isoTime || new Date().toISOString();
+    setCalendarPrefs((prev) => ({ ...prev, lastSyncedAt: ts }));
+  }, []);
+
+  const notifyCalendarConnected = useCallback(() => {
+    const ok = Boolean(getCalendarAccessToken());
+    setCalendarConnected(ok);
+    if (ok) setCalendarNeedsReconnect(false);
+  }, []);
+
+  const setCalendarSyncScope = useCallback((scope: CalendarSyncScope) => {
+    setCalendarPrefs((prev) => ({ ...prev, scope }));
+    snapshotsInitializedRef.current = false;
+  }, []);
+
+  const disableCalendarAutoSync = useCallback(() => {
+    setCalendarPrefs((prev) => ({ ...prev, autoSync: false }));
+    snapshotsInitializedRef.current = false;
+    showToast({ title: 'Google Calendar auto-sync paused', variant: 'info' });
+  }, [showToast]);
+
+  const reconnectGoogleCalendar = useCallback(async (): Promise<boolean> => {
+    try {
+      await connectGoogleCalendar();
+      setCalendarConnected(true);
+      setCalendarNeedsReconnect(false);
+      showToast({ title: 'Google Calendar reconnected', description: 'Automatic deadline sync is active.', variant: 'success' });
+      return true;
+    } catch (err) {
+      showToast({
+        title: 'Could not reconnect Google Calendar',
+        description: err instanceof Error ? err.message : 'Popup was closed or cancelled.',
+        variant: 'warning',
+      });
+      return false;
+    }
+  }, [showToast]);
+
+  const enableCalendarAutoSync = useCallback(
+    async (scope: CalendarSyncScope, runInitialSync = true): Promise<boolean> => {
+      if (isDemoMode) {
+        showToast({
+          title: 'Sign in with Google to enable auto-sync',
+          description: 'Automatic Calendar sync requires a live Google account.',
+          variant: 'warning',
+        });
+        return false;
+      }
+
+      let token = getCalendarAccessToken();
+      if (!token) {
+        try {
+          token = await connectGoogleCalendar();
+        } catch (err) {
+          showToast({
+            title: 'Google Calendar permission cancelled',
+            description: err instanceof Error ? err.message : undefined,
+            variant: 'warning',
+          });
+          return false;
+        }
+      }
+
+      setCalendarConnected(true);
+      setCalendarNeedsReconnect(false);
+      setCalendarPrefs((prev) => ({ ...prev, autoSync: true, scope }));
+
+      const curEmp = state.employees.find((e) => e.id === state.currentUserId) || state.employees[0];
+      const eligibleAll = curEmp ? filterAccessibleTasks(state.tasks, curEmp) : state.tasks;
+      const inScope = eligibleAll.filter(
+        (t) => !t.archived && Boolean(t.deadline || t.startDate) && (scope === 'all_accessible' || t.assignedToId === state.currentUserId)
+      );
+
+      // Seed snapshot map so we don't double-sync unchanged tasks immediately after enabling
+      const nextMap = new Map<string, string>();
+      eligibleAll.forEach((t) => nextMap.set(t.id, taskCalendarSignature(t)));
+      lastSyncedSignaturesRef.current = nextMap;
+      snapshotsInitializedRef.current = true;
+
+      if (runInitialSync && inScope.length > 0 && token) {
+        setCalendarSyncing(true);
+        try {
+          const res = await syncTasksToGoogleCalendar(token, inScope, state.companies, state.settings.timezone);
+          const nowIso = new Date().toISOString();
+          setCalendarPrefs((prev) => ({ ...prev, lastSyncedAt: nowIso }));
+          showToast({
+            title: 'Auto-sync enabled',
+            description: `${res.created} added, ${res.updated} updated. Future deadline edits will sync automatically.`,
+            variant: 'success',
+          });
+        } catch (err) {
+          if (err instanceof CalendarAuthError) {
+            clearCalendarAccessToken();
+            setCalendarConnected(false);
+            setCalendarNeedsReconnect(true);
+            showToast({ title: 'Google Calendar session expired', description: 'Please reconnect to resume auto-sync.', variant: 'warning' });
+          } else {
+            showToast({
+              title: 'Auto-sync enabled with sync warning',
+              description: err instanceof Error ? err.message : 'Some tasks could not sync yet.',
+              variant: 'warning',
+            });
+          }
+        } finally {
+          setCalendarSyncing(false);
+        }
+      } else {
+        showToast({
+          title: 'Google Calendar auto-sync enabled',
+          description: 'New and updated deadlines will sync automatically during this session.',
+          variant: 'success',
+        });
+      }
+      return true;
+    },
+    [isDemoMode, state.employees, state.currentUserId, state.tasks, state.companies, state.settings.timezone, showToast]
+  );
+
+  // Automatic debounced Google Calendar sync when user opted in & has live in-memory token
+  useEffect(() => {
+    if (!calendarPrefs.autoSync || !calendarConnected || !isLiveMode || isDemoMode) {
+      return;
+    }
+    const token = getCalendarAccessToken();
+    if (!token) {
+      setCalendarConnected(false);
+      setCalendarNeedsReconnect(true);
+      return;
+    }
+
+    const curEmp = state.employees.find((e) => e.id === state.currentUserId) || state.employees[0];
+    if (!curEmp) return;
+
+    const accessible = filterAccessibleTasks(state.tasks, curEmp);
+    if (!snapshotsInitializedRef.current) {
+      const seedMap = new Map<string, string>();
+      accessible.forEach((t) => seedMap.set(t.id, taskCalendarSignature(t)));
+      lastSyncedSignaturesRef.current = seedMap;
+      snapshotsInitializedRef.current = true;
+      return;
+    }
+
+    const prevMap = lastSyncedSignaturesRef.current;
+    const toUpsert: Task[] = [];
+    const toDelete: Task[] = [];
+    const nextMap = new Map<string, string>();
+
+    for (const task of accessible) {
+      const sig = taskCalendarSignature(task);
+      nextMap.set(task.id, sig);
+      const prevSig = prevMap.get(task.id);
+      if (prevSig === sig) continue;
+
+      const matchesScope =
+        calendarPrefs.scope === 'all_accessible' || task.assignedToId === curEmp.id;
+      if (!matchesScope) continue;
+
+      if (task.archived) {
+        if (prevSig) toDelete.push(task);
+      } else if (task.deadline || task.startDate) {
+        toUpsert.push(task);
+      }
+    }
+
+    lastSyncedSignaturesRef.current = nextMap;
+    if (toUpsert.length === 0 && toDelete.length === 0) return;
+
+    if (autoSyncTimerRef.current) clearTimeout(autoSyncTimerRef.current);
+    autoSyncTimerRef.current = setTimeout(async () => {
+      const liveToken = getCalendarAccessToken();
+      if (!liveToken) {
+        setCalendarConnected(false);
+        setCalendarNeedsReconnect(true);
+        return;
+      }
+
+      setCalendarSyncing(true);
+      let touched = 0;
+      try {
+        for (const task of toUpsert.slice(0, 12)) {
+          await upsertTaskToGoogleCalendar(liveToken, task, state.companies, state.settings.timezone);
+          touched += 1;
+        }
+        for (const task of toDelete.slice(0, 12)) {
+          const deleted = await deleteTaskFromGoogleCalendar(liveToken, task.id);
+          if (deleted) touched += 1;
+        }
+        if (touched > 0) {
+          setCalendarPrefs((prev) => ({ ...prev, lastSyncedAt: new Date().toISOString() }));
+          const label =
+            toUpsert.length === 1 && toDelete.length === 0
+              ? `Synced ${toUpsert[0].code} to Google Calendar`
+              : toDelete.length === 1 && toUpsert.length === 0
+                ? `Removed archived ${toDelete[0].code} from Google Calendar`
+                : `Auto-synced ${touched} task${touched === 1 ? '' : 's'} to Google Calendar`;
+          showToast({ title: label, variant: 'info' });
+        }
+      } catch (err) {
+        if (err instanceof CalendarAuthError) {
+          clearCalendarAccessToken();
+          setCalendarConnected(false);
+          setCalendarNeedsReconnect(true);
+          showToast({
+            title: 'Google Calendar session expired',
+            description: 'Click Reconnect Calendar to resume automatic sync.',
+            variant: 'warning',
+          });
+        }
+      } finally {
+        setCalendarSyncing(false);
+      }
+    }, 650);
+
+    return () => {
+      if (autoSyncTimerRef.current) clearTimeout(autoSyncTimerRef.current);
+    };
+  }, [
+    state.tasks,
+    state.companies,
+    state.settings.timezone,
+    state.employees,
+    state.currentUserId,
+    calendarPrefs.autoSync,
+    calendarPrefs.scope,
+    calendarConnected,
+    isLiveMode,
+    isDemoMode,
+    showToast,
+  ]);
+
+  const updateMyAccessRequestNote = useCallback(
+    async (note: string) => {
+      const trimmed = note.trim().slice(0, 280);
+      setMyRequestNote(trimmed);
+      if (authUser && !isDemoMode) {
+        await updateDoc(doc(db, 'workspaces', WORKSPACE_ID, 'members', authUser.uid), {
+          requestNote: trimmed,
+          updatedAt: serverTimestamp(),
+        }).catch((e) =>
+          handleFirestoreError(e, OperationType.UPDATE, `workspaces/${WORKSPACE_ID}/members/${authUser.uid}`)
+        );
+      }
+    },
+    [authUser, isDemoMode]
+  );
 
   const enterDemoMode = useCallback(() => {
     setIsDemoMode(true);
@@ -1283,6 +1765,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (isLiveMode && authUser) {
         const fsPatch = stripUndefined({
           ...patch,
+          dependsOnTaskIds: patch.dependsOnTaskIds ? patch.dependsOnTaskIds.slice(0, 20) : undefined,
           previousAssigneeIds: updated.previousAssigneeIds.slice(0, 25),
           stageEnteredAt: updated.stageEnteredAt,
           completedAt: updated.completedAt,
@@ -1808,6 +2291,116 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
     [state, currentUser, isLiveMode, authUser, buildNotification, buildActivity, writeNotificationFs, writeActivityFs, showToast]
   );
+
+  const escalatedSessionRef = useRef<Set<string>>(new Set());
+  const autoEscalationRanRef = useRef(false);
+
+  const escalateOverdueApprovals = useCallback(
+    (opts?: { silent?: boolean }): number => {
+      const slaHours = Math.max(1, state.settings.stalledApprovalHours || 24);
+      const nowMs = Date.now();
+      const windowMs = slaHours * 60 * 60 * 1000;
+
+      const recentlyEscalated = new Set<string>(escalatedSessionRef.current);
+      state.activities.forEach((ev) => {
+        if (ev.action === 'approval_escalated') {
+          const evMs = new Date(ev.timestamp).getTime();
+          if (nowMs - evMs < windowMs) {
+            recentlyEscalated.add(ev.taskId);
+          }
+        }
+      });
+
+      const overdue = state.tasks.filter(
+        (t) =>
+          !t.archived &&
+          (t.status === 'under_review' || t.status === 'final_approval_pending') &&
+          getHoursInStage(t.stageEnteredAt) >= slaHours &&
+          !recentlyEscalated.has(t.id)
+      );
+
+      if (overdue.length === 0) {
+        if (!opts?.silent) {
+          showToast({
+            title: 'SLA check complete',
+            description: 'No newly breached reviews awaiting escalation.',
+            variant: 'info',
+          });
+        }
+        return 0;
+      }
+
+      const approverIds = state.employees
+        .filter((e) => e.permissions.canApproveFinal || e.role === 'Director' || e.role === 'Administrator')
+        .map((e) => e.id);
+
+      const acts: ActivityEvent[] = [];
+      const notifs: NotificationItem[] = [];
+
+      overdue.forEach((task) => {
+        escalatedSessionRef.current.add(task.id);
+        const hrsInStage = Math.floor(getHoursInStage(task.stageEnteredAt));
+        const overdueHrs = Math.max(1, hrsInStage - slaHours);
+
+        const recipients = new Set<string>();
+        if (task.reviewerId) recipients.add(task.reviewerId);
+        approverIds.forEach((id) => recipients.add(id));
+
+        recipients.forEach((recipientId) => {
+          notifs.push(
+            buildNotification(
+              recipientId,
+              'overdue',
+              `SLA breached: ${task.code} (${overdueHrs}h overdue)`,
+              `"${task.title}" has waited ${hrsInStage}h for review (SLA: ${slaHours}h). Please approve or request changes.`,
+              task
+            )
+          );
+        });
+
+        acts.push(
+          buildActivity(
+            state,
+            task,
+            'approval_escalated',
+            `Auto-escalated overdue review (${hrsInStage}h in stage vs ${slaHours}h SLA) to ${recipients.size} reviewer${recipients.size === 1 ? '' : 's'}.`
+          )
+        );
+      });
+
+      if (isLiveMode && authUser) {
+        acts.forEach(writeActivityFs);
+        notifs.forEach(writeNotificationFs);
+      } else {
+        setState((prev) => ({
+          ...prev,
+          activities: [...acts, ...prev.activities],
+          notifications: [...notifs, ...prev.notifications],
+        }));
+      }
+
+      showToast({
+        title: `Escalated ${overdue.length} overdue review${overdue.length === 1 ? '' : 's'}`,
+        description: `Reviewers and Directors notified for SLA breaches (> ${slaHours}h).`,
+        variant: 'warning',
+      });
+      return overdue.length;
+    },
+    [state, isLiveMode, authUser, buildNotification, buildActivity, writeNotificationFs, writeActivityFs, showToast]
+  );
+
+  useEffect(() => {
+    if (autoEscalationRanRef.current) return;
+    if (workspaceLoading) return;
+    if (!isLiveMode && !isDemoMode) return;
+    if (state.tasks.length === 0) return;
+
+    autoEscalationRanRef.current = true;
+    const timer = window.setTimeout(() => {
+      escalateOverdueApprovals({ silent: true });
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [workspaceLoading, isLiveMode, isDemoMode, state.tasks.length, escalateOverdueApprovals]);
 
   const archiveTask = useCallback(
     (taskId: string) => {
@@ -2887,6 +3480,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         { bg: '#FCE7F3', text: '#BE185D' },
       ];
       const pal = palettes[name.length % palettes.length];
+      const defaultPerms = getDefaultPermissionsForRole(role);
+      const scoped = isScopedComplianceRole(role);
       const emp: Employee = {
         id,
         name: name.trim(),
@@ -2896,13 +3491,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         initials,
         avatarBg: pal.bg,
         avatarText: pal.text,
-        companyIds,
-        permissions: {
-          canApproveFinal: role === 'Director' || role === 'Chartered Accountant (CA)' || role === 'Company Secretary (CS)',
-          canManageUsers: role === 'Director' || role === 'Administrator',
-          canManageCompanies: role === 'Director' || role === 'Administrator',
-          canViewAllCompanies: role === 'Director' || role === 'Administrator',
-        },
+        companyIds: scoped ? companyIds.slice(0, 30) : companyIds.slice(0, 30),
+        permissions: defaultPerms,
+        accessStatus: 'approved',
       };
       if (isLiveMode && authUser) {
         setDoc(doc(db, 'workspaces', WORKSPACE_ID, 'members', id), {
@@ -2918,6 +3509,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           canManageUsers: emp.permissions.canManageUsers,
           canManageCompanies: emp.permissions.canManageCompanies,
           canViewAllCompanies: emp.permissions.canViewAllCompanies,
+          accessStatus: 'approved',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         }).catch((e) => handleFirestoreError(e, OperationType.CREATE, `workspaces/${WORKSPACE_ID}/members/${id}`));
@@ -2931,20 +3523,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const updateEmployee = useCallback(
     (employeeId: string, patch: Partial<Employee>) => {
+      const target = state.employees.find((e) => e.id === employeeId);
+      const nextRole = patch.role ?? target?.role;
+      const derivedPerms = patch.permissions
+        ? {
+            ...patch.permissions,
+            canViewAllCompanies:
+              nextRole && isScopedComplianceRole(nextRole) ? false : patch.permissions.canViewAllCompanies,
+          }
+        : patch.role
+          ? getDefaultPermissionsForRole(patch.role)
+          : undefined;
+
       if (isLiveMode && authUser) {
         const fsPatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
         if (patch.name !== undefined) fsPatch.name = patch.name;
         if (patch.role !== undefined) fsPatch.role = patch.role;
         if (patch.department !== undefined) fsPatch.department = patch.department;
         if (patch.companyIds !== undefined) fsPatch.companyIds = patch.companyIds.slice(0, 30);
+        if (patch.accessStatus !== undefined) fsPatch.accessStatus = patch.accessStatus;
         if (patch.weeklyCapacityHours !== undefined) {
           fsPatch.weeklyCapacityHours = Math.max(1, Math.min(120, Math.round(patch.weeklyCapacityHours)));
         }
-        if (patch.permissions) {
-          fsPatch.canApproveFinal = patch.permissions.canApproveFinal;
-          fsPatch.canManageUsers = patch.permissions.canManageUsers;
-          fsPatch.canManageCompanies = patch.permissions.canManageCompanies;
-          fsPatch.canViewAllCompanies = patch.permissions.canViewAllCompanies;
+        if (derivedPerms) {
+          fsPatch.canApproveFinal = derivedPerms.canApproveFinal;
+          fsPatch.canManageUsers = derivedPerms.canManageUsers;
+          fsPatch.canManageCompanies = derivedPerms.canManageCompanies;
+          fsPatch.canViewAllCompanies = derivedPerms.canViewAllCompanies;
         }
         updateDoc(doc(db, 'workspaces', WORKSPACE_ID, 'members', employeeId), fsPatch).catch((e) =>
           handleFirestoreError(e, OperationType.UPDATE, `workspaces/${WORKSPACE_ID}/members/${employeeId}`)
@@ -2952,12 +3557,95 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       } else {
         setState((prev) => ({
           ...prev,
-          employees: prev.employees.map((e) => (e.id === employeeId ? { ...e, ...patch } : e)),
+          employees: prev.employees.map((e) =>
+            e.id === employeeId
+              ? { ...e, ...patch, ...(derivedPerms ? { permissions: derivedPerms } : {}) }
+              : e
+          ),
         }));
       }
       showToast({ title: 'Employee profile updated', variant: 'success' });
     },
-    [isLiveMode, authUser, showToast]
+    [state.employees, isLiveMode, authUser, showToast]
+  );
+
+  const approveMemberRequest = useCallback(
+    (memberId: string, role: UserRole, department: Department, companyIds: string[]) => {
+      const target = state.employees.find((e) => e.id === memberId);
+      const perms = getDefaultPermissionsForRole(role);
+      const scoped = isScopedComplianceRole(role);
+      const finalCompanies = scoped
+        ? companyIds.slice(0, 30)
+        : state.companies.filter((c) => !c.archived).map((c) => c.id).slice(0, 30);
+
+      if (isLiveMode && authUser) {
+        updateDoc(doc(db, 'workspaces', WORKSPACE_ID, 'members', memberId), {
+          accessStatus: 'approved',
+          role,
+          department,
+          companyIds: finalCompanies,
+          canApproveFinal: perms.canApproveFinal,
+          canManageUsers: perms.canManageUsers,
+          canManageCompanies: perms.canManageCompanies,
+          canViewAllCompanies: perms.canViewAllCompanies,
+          approvedById: authUser.uid,
+          updatedAt: serverTimestamp(),
+        }).catch((e) =>
+          handleFirestoreError(e, OperationType.UPDATE, `workspaces/${WORKSPACE_ID}/members/${memberId}`)
+        );
+      } else {
+        setState((prev) => ({
+          ...prev,
+          employees: prev.employees.map((e) =>
+            e.id === memberId
+              ? {
+                  ...e,
+                  accessStatus: 'approved',
+                  role,
+                  department,
+                  companyIds: finalCompanies,
+                  permissions: perms,
+                  approvedById: currentUser.id,
+                }
+              : e
+          ),
+        }));
+      }
+      showToast({
+        title: `${target?.name || 'Member'} approved`,
+        description: `Assigned as ${role}${scoped ? ` (${finalCompanies.length} company)` : ' (All companies)'}.`,
+        variant: 'success',
+      });
+    },
+    [state.employees, state.companies, isLiveMode, authUser, currentUser.id, showToast]
+  );
+
+  const rejectMemberRequest = useCallback(
+    (memberId: string) => {
+      const target = state.employees.find((e) => e.id === memberId);
+      if (isLiveMode && authUser) {
+        updateDoc(doc(db, 'workspaces', WORKSPACE_ID, 'members', memberId), {
+          accessStatus: 'rejected',
+          companyIds: [],
+          canApproveFinal: false,
+          canManageUsers: false,
+          canManageCompanies: false,
+          canViewAllCompanies: false,
+          updatedAt: serverTimestamp(),
+        }).catch((e) =>
+          handleFirestoreError(e, OperationType.UPDATE, `workspaces/${WORKSPACE_ID}/members/${memberId}`)
+        );
+      } else {
+        setState((prev) => ({
+          ...prev,
+          employees: prev.employees.map((e) =>
+            e.id === memberId ? { ...e, accessStatus: 'rejected', companyIds: [] } : e
+          ),
+        }));
+      }
+      showToast({ title: `Access declined for ${target?.name || 'request'}`, variant: 'info' });
+    },
+    [state.employees, isLiveMode, authUser, showToast]
   );
 
   const addCategory = useCallback(
@@ -3047,6 +3735,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       isDemoMode,
       workspaceNeedsSetup,
       workspaceLoading,
+      currentMemberStatus,
+      myRequestNote,
       toasts,
       dismissToast,
       showToast,
@@ -3055,6 +3745,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       enterDemoMode,
       exitDemoMode,
       initializeWorkspace,
+      updateMyAccessRequestNote,
+      calendarConnected,
+      calendarAutoSync: calendarPrefs.autoSync,
+      calendarSyncScope: calendarPrefs.scope,
+      calendarSyncing,
+      calendarLastSyncedAt: calendarPrefs.lastSyncedAt,
+      calendarNeedsReconnect,
+      enableCalendarAutoSync,
+      disableCalendarAutoSync,
+      setCalendarSyncScope,
+      reconnectGoogleCalendar,
+      markCalendarSynced,
+      notifyCalendarConnected,
       getEmployee,
       getCompany,
       createTask,
@@ -3065,6 +3768,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       bulkApproveTasks,
       bulkRequestChangesTasks,
       nudgeTaskReviewer,
+      escalateOverdueApprovals,
       archiveTask,
       restoreTask,
       duplicateTask,
@@ -3100,6 +3804,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       toggleArchiveCompany,
       addEmployee,
       updateEmployee,
+      approveMemberRequest,
+      rejectMemberRequest,
       addCategory,
       markNotificationRead,
       markAllNotificationsRead,
@@ -3109,14 +3815,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       state, currentUser, authUser, authReady, authError, isLiveMode, isDemoMode, workspaceNeedsSetup, workspaceLoading,
-      toasts, dismissToast, showToast, signInWithGoogle, signOutUser, enterDemoMode, exitDemoMode, initializeWorkspace,
+      currentMemberStatus, myRequestNote,
+      calendarConnected, calendarPrefs.autoSync, calendarPrefs.scope, calendarSyncing, calendarPrefs.lastSyncedAt, calendarNeedsReconnect,
+      enableCalendarAutoSync, disableCalendarAutoSync, setCalendarSyncScope, reconnectGoogleCalendar, markCalendarSynced, notifyCalendarConnected,
+      toasts, dismissToast, showToast, signInWithGoogle, signOutUser, enterDemoMode, exitDemoMode, initializeWorkspace, updateMyAccessRequestNote,
       getEmployee, getCompany, createTask, updateTask, moveTaskStatus, handoverTask, reviewTask, bulkApproveTasks, bulkRequestChangesTasks,
-      nudgeTaskReviewer, archiveTask, restoreTask, duplicateTask, saveTaskAsTemplate, deleteTaskTemplate, toggleTaskBlocker,
+      nudgeTaskReviewer, escalateOverdueApprovals, archiveTask, restoreTask, duplicateTask, saveTaskAsTemplate, deleteTaskTemplate, toggleTaskBlocker,
       addSubtask, updateSubtask, updateSubtaskStatus, deleteSubtask, addSubtaskComment, addComment, togglePinComment,
       markCommentsRead, bulkUpdateTasks, saveFilterView, deleteFilterView, addAttachment,
       createWorkflowTemplate, updateWorkflowTemplate, deleteWorkflowTemplate, createRecurringRule, updateRecurringRule,
       deleteRecurringRule, generateDueRecurringTasks, startTimer, pauseTimer, resumeTimer, submitTimerWork, logManualTime,
-      addCompany, renameCompany, toggleArchiveCompany, addEmployee, updateEmployee, addCategory, markNotificationRead,
+      addCompany, renameCompany, toggleArchiveCompany, addEmployee, updateEmployee, approveMemberRequest, rejectMemberRequest, addCategory, markNotificationRead,
       markAllNotificationsRead, switchCurrentUser, updateSettings, resetDemoData,
     ]
   );
