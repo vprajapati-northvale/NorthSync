@@ -63,7 +63,6 @@ export function SettingsPage() {
     addCompany,
     renameCompany,
     toggleArchiveCompany,
-    addEmployee,
     updateEmployee,
     removeMember,
     addCategory,
@@ -98,11 +97,7 @@ export function SettingsPage() {
   const [editingCompanyId, setEditingCompanyId] = useState<string | null>(null);
   const [editingCompanyName, setEditingCompanyName] = useState('');
 
-  // New employee form
-  const [empName, setEmpName] = useState('');
-  const [empEmail, setEmpEmail] = useState('');
-  const [empRole, setEmpRole] = useState<UserRole>('Content Writer');
-  const [empDept, setEmpDept] = useState<Department>('Content & Editorial');
+  // Team permissions state
   const [expandedEmpId, setExpandedEmpId] = useState<string | null>(null);
   const [confirmRemoveEmpId, setConfirmRemoveEmpId] = useState<string | null>(null);
   const canManageTeam = isManagerOrDirector(currentUser);
@@ -149,22 +144,6 @@ export function SettingsPage() {
     setCompName('');
     setCompCode('');
     setCompSector('');
-  };
-
-  const handleAddEmployee = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!empName.trim()) return;
-    const scoped = isScopedComplianceRole(empRole);
-    const activeSorted = sortCompanies(state.companies.filter((c) => !c.archived));
-    addEmployee(
-      empName,
-      empEmail,
-      empRole,
-      empDept,
-      scoped ? (activeSorted[0] ? [activeSorted[0].id] : []) : activeSorted.map((c) => c.id)
-    );
-    setEmpName('');
-    setEmpEmail('');
   };
 
   const handleAddCategory = (e: React.FormEvent) => {
@@ -1160,10 +1139,10 @@ export function SettingsPage() {
             <div className="border-b border-[#F0F1F6] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 dark:border-[#212533]">
               <div>
                 <h3 className="font-display text-sm font-bold text-[#171923] dark:text-[#EEF0F4]">
-                  Employees, Role Permissions &amp; Capacity
+                  Employees &amp; Role Permissions
                 </h3>
                 <p className="text-[11px] text-[#7B8396]">
-                  Configure approval rights, company access scoping, and weekly workload targets.
+                  Configure approval rights and company access scoping.
                 </p>
               </div>
               <span className="inline-flex items-center gap-1 text-[11px] text-[#7B8396]">
@@ -1171,13 +1150,12 @@ export function SettingsPage() {
               </span>
             </div>
             <div className="custom-scrollbar overflow-x-auto">
-              <table className="w-full min-w-[740px] text-left border-collapse">
+              <table className="w-full min-w-[680px] text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[#ECEEF4] bg-[#FAFBFD] text-[11px] font-medium text-[#6E778B] dark:border-[#212533] dark:bg-[#181B25]">
                     <th className="py-2.5 pl-5 pr-3">Employee</th>
                     <th className="py-2.5 px-3">Role</th>
                     <th className="py-2.5 px-3">Department</th>
-                    <th className="py-2.5 px-3">Capacity</th>
                     <th className="py-2.5 px-3">Final Approval</th>
                     <th className="py-2.5 px-3 text-right">Companies</th>
                     {canManageTeam && <th className="py-2.5 pl-2 pr-5 text-right">Access</th>}
@@ -1229,9 +1207,6 @@ export function SettingsPage() {
                             </select>
                           </td>
                           <td className="py-2.5 px-3 text-xs text-[#4B5565] dark:text-[#CBD5E1]">{emp.department}</td>
-                          <td className="py-2.5 px-3 text-xs tabular-nums text-[#4B5565] dark:text-[#CBD5E1]">
-                            {emp.weeklyCapacityHours || 40}h/wk
-                          </td>
                           <td className="py-2.5 px-3">
                             <label className="inline-flex items-center gap-1.5 text-xs text-[#4B5565] cursor-pointer dark:text-[#CBD5E1]">
                               <input
@@ -1266,8 +1241,8 @@ export function SettingsPage() {
                         </tr>
                         {canManageTeam && isExpanded && (
                           <tr className="bg-[#FAF9FF]/80 dark:bg-[#171B26]">
-                            <td colSpan={7} className="px-5 py-4">
-                              <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                            <td colSpan={6} className="px-5 py-4">
+                              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                                 {/* Permissions toggles */}
                                 <div className="space-y-2">
                                   <p className="text-[11px] font-semibold text-[#171923] dark:text-[#EEF0F4]">
@@ -1327,30 +1302,6 @@ export function SettingsPage() {
                                       Manage companies &amp; workflows
                                     </label>
                                   </div>
-                                </div>
-
-                                {/* Weekly capacity editor */}
-                                <div className="space-y-2">
-                                  <p className="text-[11px] font-semibold text-[#171923] dark:text-[#EEF0F4]">
-                                    Weekly Capacity Target
-                                  </p>
-                                  <div className="flex items-center gap-2">
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      max={120}
-                                      value={emp.weeklyCapacityHours || 40}
-                                      onChange={(e) => {
-                                        const val = Math.max(1, Math.min(120, Math.round(Number(e.target.value) || 40)));
-                                        updateEmployee(emp.id, { weeklyCapacityHours: val });
-                                      }}
-                                      className="w-24 rounded-lg border border-[#DCE0EC] bg-white px-2.5 py-1.5 text-xs tabular-nums text-[#171923] focus:border-[#7661E2] focus:outline-none dark:border-[#2E3548] dark:bg-[#141720] dark:text-[#EEF0F4]"
-                                    />
-                                    <span className="text-xs text-[#647087] dark:text-[#9AA3B5]">hours / week</span>
-                                  </div>
-                                  <p className="text-[11px] text-[#7B8396]">
-                                    Used for utilization bars and overload warnings in Team Overview.
-                                  </p>
                                 </div>
 
                                 {/* Company scoping */}
@@ -1450,55 +1401,6 @@ export function SettingsPage() {
               </table>
             </div>
           </div>
-
-          <form onSubmit={handleAddEmployee} className="rounded-xl border border-[#E6E7EF] bg-white p-5 space-y-3 dark:border-[#242938] dark:bg-[#151821]">
-            <h3 className="font-display text-sm font-bold text-[#171923] dark:text-[#EEF0F4]">Add Employee</h3>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
-              <input
-                type="text"
-                required
-                value={empName}
-                onChange={(e) => setEmpName(e.target.value)}
-                placeholder="Full name"
-                className="rounded-lg border border-[#E6E7EF] bg-[#FAFBFD] px-3 py-2 text-xs focus:border-[#7661E2] focus:outline-none dark:border-[#2A3042] dark:bg-[#1C202D]"
-              />
-              <input
-                type="email"
-                value={empEmail}
-                onChange={(e) => setEmpEmail(e.target.value)}
-                placeholder="Work email (optional)"
-                className="rounded-lg border border-[#E6E7EF] bg-[#FAFBFD] px-3 py-2 text-xs focus:border-[#7661E2] focus:outline-none dark:border-[#2A3042] dark:bg-[#1C202D]"
-              />
-              <select
-                value={empRole}
-                onChange={(e) => setEmpRole(e.target.value as UserRole)}
-                className="rounded-lg border border-[#E6E7EF] bg-[#FAFBFD] px-3 py-2 text-xs dark:border-[#2A3042] dark:bg-[#1C202D]"
-              >
-                {ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={empDept}
-                onChange={(e) => setEmpDept(e.target.value as Department)}
-                className="rounded-lg border border-[#E6E7EF] bg-[#FAFBFD] px-3 py-2 text-xs dark:border-[#2A3042] dark:bg-[#1C202D]"
-              >
-                {DEPARTMENTS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="submit"
-                className="rounded-lg bg-[#624CD4] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#533FC0] cursor-pointer"
-              >
-                Add member
-              </button>
-            </div>
-          </form>
         </div>
       )}
     </div>
