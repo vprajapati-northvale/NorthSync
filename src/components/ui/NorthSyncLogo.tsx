@@ -14,14 +14,14 @@ const SIZE_MAP = {
   xl: { box: 'h-14 w-14 rounded-2xl', icon: 'h-14 w-14' },
 };
 
-const LOGO_SRC = '/assets/aistudio/NS_LOGO_DESIGN_6fbd6124.jpg';
+const LOGO_SRC = '/assets/aistudio/download__17__6751a5f9.jpg';
 
 export function NorthSyncMark({ className = 'h-5 w-5 rounded-md' }: { className?: string }) {
   return (
     <img
       src={LOGO_SRC}
       alt="NorthSync"
-      className={`object-cover bg-black ${className}`}
+      className={`object-cover bg-white ${className}`}
     />
   );
 }
@@ -32,12 +32,12 @@ export function NorthSyncLogo({ size = 'md', showWordmark = false, subtitle, cla
   return (
     <div className={`inline-flex items-center gap-2.5 ${className}`}>
       <span
-        className={`flex shrink-0 items-center justify-center overflow-hidden bg-black shadow-sm ring-1 ring-inset ring-black/10 dark:ring-white/15 ${s.box}`}
+        className={`flex shrink-0 items-center justify-center overflow-hidden bg-white shadow-sm ring-1 ring-inset ring-black/10 dark:ring-white/20 ${s.box}`}
       >
         <img
           src={LOGO_SRC}
           alt="NorthSync logo"
-          className="h-full w-full object-cover scale-110"
+          className="h-full w-full object-cover"
         />
       </span>
       {showWordmark && (
