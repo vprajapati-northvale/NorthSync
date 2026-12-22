@@ -1,0 +1,694 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted marker document designating a Firebase Auth UID as a system administrator.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly isolated private user PII (email, timezone preference).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "timezone": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Root multi-company organization workspace holding shared settings and categories.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categories": {
+          "type": "array",
+          "description": "Bounded list of task categories (max 40)."
+        },
+        "stalledApprovalHours": {
+          "type": "number"
+        },
+        "timezone": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "seeded": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "ownerId", "categories", "timezone", "createdAt", "updatedAt"]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Non-PII directory profile and RBAC permissions for a team member inside a workspace.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "department": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "initials": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "avatarBg": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "avatarText": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "companyIds": {
+          "type": "array"
+        },
+        "canApproveFinal": {
+          "type": "boolean"
+        },
+        "canManageUsers": {
+          "type": "boolean"
+        },
+        "canManageCompanies": {
+          "type": "boolean"
+        },
+        "canViewAllCompanies": {
+          "type": "boolean"
+        },
+        "weeklyCapacityHours": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "role", "department", "initials", "companyIds", "canApproveFinal", "canManageUsers", "canManageCompanies", "canViewAllCompanies", "createdAt", "updatedAt"]
+    },
+    "Company": {
+      "title": "Company",
+      "description": "Individual company workspace belonging to the Norfolk group.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "shortCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "softBg": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "sector": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "shortCode", "color", "sector", "archived", "createdAt", "updatedAt"]
+    },
+    "WorkflowTemplate": {
+      "title": "WorkflowTemplate",
+      "description": "Reusable multi-stage workflow pipeline template with default roles and approval gates.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "stages": {
+          "type": "array",
+          "description": "Bounded ordered workflow stages (max 15)."
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "category", "stages", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "RecurringRule": {
+      "title": "RecurringRule",
+      "description": "Scheduled recurring task rule for compliance filings and social calendars.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "briefing": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "assignedToId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reviewerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "urgent"]
+        },
+        "frequency": {
+          "type": "string",
+          "enum": ["daily", "weekly", "monthly", "quarterly", "annually"]
+        },
+        "nextDueDate": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "estimatedHours": {
+          "type": "number"
+        },
+        "workflowTemplateId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "requiresFinalApproval": {
+          "type": "boolean"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "lastGeneratedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "companyId", "department", "category", "assignedToId", "priority", "frequency", "nextDueDate", "estimatedHours", "requiresFinalApproval", "active", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Tracked operational task with subtasks, comments, approval audit trail, and handover history.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "briefing": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "requestedById": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "assignedToId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["briefing", "pending", "in_progress", "under_review", "changes_required", "final_approval_pending", "approved", "completed", "on_hold"]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "urgent"]
+        },
+        "deadline": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "estimatedHours": {
+          "type": "number"
+        },
+        "actualHours": {
+          "type": "number"
+        },
+        "requiresFinalApproval": {
+          "type": "boolean"
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["none", "awaiting", "approved", "changes_requested"]
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "archivedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "title", "companyId", "department", "category", "assignedToId", "createdByUid", "status", "priority", "deadline", "estimatedHours", "actualHours", "requiresFinalApproval", "approvalStatus", "createdAt", "updatedAt"]
+    },
+    "TaskTemplate": {
+      "title": "TaskTemplate",
+      "description": "Reusable one-click task creation template with default subtasks and approval settings.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "companyId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "briefing": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "urgent"]
+        },
+        "estimatedHours": {
+          "type": "number"
+        },
+        "workflowTemplateId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "requiresFinalApproval": {
+          "type": "boolean"
+        },
+        "subtasks": {
+          "type": "array",
+          "description": "Default subtask titles (max 30)."
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "title", "department", "category", "priority", "estimatedHours", "requiresFinalApproval", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ActivityEvent": {
+      "title": "ActivityEvent",
+      "description": "Append-only immutable audit log entry powering the Director's Daily Summary.",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "taskCode": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "taskTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "companyId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "actorId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["taskId", "taskCode", "taskTitle", "companyId", "department", "actorId", "actorUid", "action", "summary", "timestamp"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification directed to a workspace member.",
+      "type": "object",
+      "properties": {
+        "recipientId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["recipientId", "type", "title", "message", "read", "createdByUid", "createdAt"]
+    },
+    "TimeEntry": {
+      "title": "TimeEntry",
+      "description": "Logged work duration record linked to a task and employee.",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "employeeId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "minutes": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "source": {
+          "type": "string",
+          "enum": ["timer", "manual"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["taskId", "employeeId", "createdByUid", "minutes", "source", "createdAt"]
+    },
+    "SavedFilterView": {
+      "title": "SavedFilterView",
+      "description": "Named filter preset for quickly recalling task views across All Tasks.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "filters": {
+          "type": "object"
+        },
+        "shared": {
+          "type": "boolean"
+        },
+        "createdById": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "filters", "shared", "createdById", "createdByUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "AdminMarker" },
+      "description": "System administrator marker documents keyed by Firebase Auth UID."
+    },
+    "/users/{uid}/private/info": {
+      "schema": { "$ref": "UserPrivateInfo" },
+      "description": "Isolated private PII (email, timezone) readable only by owner or admin."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "Workspace" },
+      "description": "Root organization workspace document storing shared categories and thresholds."
+    },
+    "/workspaces/{workspaceId}/members/{memberId}": {
+      "schema": { "$ref": "WorkspaceMember" },
+      "description": "Non-PII team member directory records and workspace RBAC permissions."
+    },
+    "/workspaces/{workspaceId}/companies/{companyId}": {
+      "schema": { "$ref": "Company" },
+      "description": "Company workspaces belonging to the Norfolk organization."
+    },
+    "/workspaces/{workspaceId}/workflows/{workflowId}": {
+      "schema": { "$ref": "WorkflowTemplate" },
+      "description": "Reusable multi-stage workflow templates with default roles and approval gates."
+    },
+    "/workspaces/{workspaceId}/taskTemplates/{templateId}": {
+      "schema": { "$ref": "TaskTemplate" },
+      "description": "Reusable one-click task creation templates with default checklists."
+    },
+    "/workspaces/{workspaceId}/recurringRules/{ruleId}": {
+      "schema": { "$ref": "RecurringRule" },
+      "description": "Scheduled recurring task generation rules for compliance and social calendars."
+    },
+    "/workspaces/{workspaceId}/tasks/{taskId}": {
+      "schema": { "$ref": "Task" },
+      "description": "Tracked tasks, subtasks, approvals, attachments, and comments."
+    },
+    "/workspaces/{workspaceId}/activities/{activityId}": {
+      "schema": { "$ref": "ActivityEvent" },
+      "description": "Append-only immutable audit log events."
+    },
+    "/workspaces/{workspaceId}/notifications/{notifId}": {
+      "schema": { "$ref": "Notification" },
+      "description": "Workspace member notifications."
+    },
+    "/workspaces/{workspaceId}/timeEntries/{entryId}": {
+      "schema": { "$ref": "TimeEntry" },
+      "description": "Manual and timer-tracked work time entries."
+    },
+    "/workspaces/{workspaceId}/savedViews/{viewId}": {
+      "schema": { "$ref": "SavedFilterView" },
+      "description": "Personal and shared saved task filter views."
+    }
+  }
+}

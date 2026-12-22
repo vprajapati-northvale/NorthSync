@@ -1,0 +1,619 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — default deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Primitives
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdminEmail() {
+      return isVerified() && request.auth.token.email == 'vprajapati@northvale.ae';
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        isBootstrappedAdminEmail() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isVerified() && (
+        isAdmin() ||
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid))
+      );
+    }
+
+    function isWorkspaceApprover(workspaceId) {
+      return isVerified() && (
+        isAdmin() || (
+          exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.canApproveFinal == true
+        )
+      );
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidBoundedList(val, maxLen) {
+      return val is list && val.size() <= maxLen;
+    }
+
+    function isValidStringList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (val.size() == 0 || val[0] is string);
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints (called on BOTH create & update)
+    // ------------------------------------------------------------------
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'timezone', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidString(data.email, 1, 200) &&
+        isOptString(data, 'timezone', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['name', 'ownerId', 'categories', 'timezone', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'ownerId', 'categories', 'timezone', 'stalledApprovalHours', 'seeded', 'createdAt', 'updatedAt']) &&
+        isValidString(data.name, 1, 120) &&
+        isValidId(data.ownerId) &&
+        isValidStringList(data.categories, 40) &&
+        isValidString(data.timezone, 1, 64) &&
+        (!('stalledApprovalHours' in data) || (data.stalledApprovalHours is number && data.stalledApprovalHours >= 1 && data.stalledApprovalHours <= 168)) &&
+        (!('seeded' in data) || data.seeded is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll([
+        'id', 'name', 'role', 'department', 'initials', 'companyIds',
+        'canApproveFinal', 'canManageUsers', 'canManageCompanies', 'canViewAllCompanies',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'authUid', 'name', 'role', 'department', 'initials',
+        'avatarBg', 'avatarText', 'companyIds',
+        'canApproveFinal', 'canManageUsers', 'canManageCompanies', 'canViewAllCompanies',
+        'weeklyCapacityHours', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isOptString(data, 'authUid', 128) &&
+      isValidString(data.name, 1, 100) &&
+      isValidString(data.role, 1, 60) &&
+      isValidString(data.department, 1, 60) &&
+      isValidString(data.initials, 1, 4) &&
+      isOptString(data, 'avatarBg', 24) &&
+      isOptString(data, 'avatarText', 24) &&
+      isValidStringList(data.companyIds, 30) &&
+      data.canApproveFinal is bool &&
+      data.canManageUsers is bool &&
+      data.canManageCompanies is bool &&
+      data.canViewAllCompanies is bool &&
+      (!('weeklyCapacityHours' in data) || (data.weeklyCapacityHours is number && data.weeklyCapacityHours >= 1 && data.weeklyCapacityHours <= 120)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCompany(data) {
+      return data.keys().hasAll(['name', 'shortCode', 'color', 'sector', 'archived', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'shortCode', 'color', 'softBg', 'sector', 'archived', 'createdAt', 'updatedAt']) &&
+        isValidString(data.name, 1, 100) &&
+        isValidString(data.shortCode, 1, 8) &&
+        data.shortCode.matches('^[A-Z0-9]+$') &&
+        isValidString(data.color, 1, 24) &&
+        isOptString(data, 'softBg', 32) &&
+        isValidString(data.sector, 0, 100) &&
+        data.archived is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkflow(data) {
+      return data.keys().hasAll(['name', 'category', 'stages', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'description', 'category', 'stages', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        isValidString(data.name, 1, 100) &&
+        isOptString(data, 'description', 400) &&
+        isValidString(data.category, 1, 60) &&
+        isValidBoundedList(data.stages, 15) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRecurringRule(data) {
+      return data.keys().hasAll([
+        'title', 'companyId', 'department', 'category', 'assignedToId',
+        'priority', 'frequency', 'nextDueDate', 'estimatedHours',
+        'requiresFinalApproval', 'active', 'createdByUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'title', 'companyId', 'department', 'category', 'briefing',
+        'assignedToId', 'reviewerId', 'priority', 'frequency', 'nextDueDate',
+        'estimatedHours', 'workflowTemplateId', 'requiresFinalApproval',
+        'active', 'lastGeneratedAt', 'createdByUid', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidString(data.title, 1, 180) &&
+      isValidId(data.companyId) &&
+      isValidString(data.department, 1, 60) &&
+      isValidString(data.category, 1, 60) &&
+      isOptString(data, 'briefing', 2000) &&
+      isValidString(data.assignedToId, 1, 128) &&
+      isOptString(data, 'reviewerId', 128) &&
+      data.priority in ['low', 'medium', 'high', 'urgent'] &&
+      data.frequency in ['daily', 'weekly', 'monthly', 'quarterly', 'annually'] &&
+      isValidString(data.nextDueDate, 8, 16) &&
+      data.estimatedHours is number && data.estimatedHours >= 0 && data.estimatedHours <= 500 &&
+      isOptString(data, 'workflowTemplateId', 128) &&
+      data.requiresFinalApproval is bool &&
+      data.active is bool &&
+      isOptString(data, 'lastGeneratedAt', 40) &&
+      isValidId(data.createdByUid) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll([
+        'code', 'title', 'companyId', 'department', 'category',
+        'assignedToId', 'createdByUid', 'status', 'priority', 'deadline',
+        'estimatedHours', 'actualHours', 'requiresFinalApproval', 'approvalStatus',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'code', 'title', 'companyId', 'department', 'category', 'briefing',
+        'requestedById', 'assignedToId', 'previousAssigneeIds', 'reviewerId', 'nextAssigneeId',
+        'createdById', 'createdByUid', 'stageEnteredAt', 'priority', 'startDate', 'deadline',
+        'scheduledHour', 'durationHours', 'estimatedHours', 'actualHours',
+        'status', 'workflowTemplateId', 'currentStageIndex',
+        'requiresFinalApproval', 'approvalStatus', 'materiallyChangedSinceApproval',
+        'approvalHistory', 'subtasks', 'attachments', 'comments', 'socialMedia',
+        'isBlocked', 'blockerNote', 'completedAt', 'archived', 'archivedAt', 'createdAt', 'updatedAt'
+      ]) &&
+      isOptString(data, 'id', 128) &&
+      isValidString(data.code, 1, 24) &&
+      isValidString(data.title, 1, 200) &&
+      isValidId(data.companyId) &&
+      isValidString(data.department, 1, 60) &&
+      isValidString(data.category, 1, 60) &&
+      isOptString(data, 'briefing', 4000) &&
+      isOptString(data, 'requestedById', 128) &&
+      isValidString(data.assignedToId, 1, 128) &&
+      (!('previousAssigneeIds' in data) || isValidStringList(data.previousAssigneeIds, 25)) &&
+      isOptString(data, 'reviewerId', 128) &&
+      isOptString(data, 'nextAssigneeId', 128) &&
+      isOptString(data, 'createdById', 128) &&
+      isValidId(data.createdByUid) &&
+      isOptString(data, 'stageEnteredAt', 40) &&
+      data.priority in ['low', 'medium', 'high', 'urgent'] &&
+      isOptString(data, 'startDate', 16) &&
+      isValidString(data.deadline, 8, 16) &&
+      (!('scheduledHour' in data) || data.scheduledHour is number) &&
+      (!('durationHours' in data) || data.durationHours is number) &&
+      data.estimatedHours is number && data.estimatedHours >= 0 && data.estimatedHours <= 1000 &&
+      data.actualHours is number && data.actualHours >= 0 && data.actualHours <= 2000 &&
+      data.status in [
+        'briefing', 'pending', 'in_progress', 'under_review',
+        'changes_required', 'final_approval_pending', 'approved', 'completed', 'on_hold'
+      ] &&
+      isOptString(data, 'workflowTemplateId', 128) &&
+      (!('currentStageIndex' in data) || data.currentStageIndex is number) &&
+      data.requiresFinalApproval is bool &&
+      data.approvalStatus in ['none', 'awaiting', 'approved', 'changes_requested'] &&
+      (!('materiallyChangedSinceApproval' in data) || data.materiallyChangedSinceApproval is bool) &&
+      (!('approvalHistory' in data) || isValidBoundedList(data.approvalHistory, 25)) &&
+      (!('subtasks' in data) || isValidBoundedList(data.subtasks, 30)) &&
+      (!('attachments' in data) || isValidBoundedList(data.attachments, 20)) &&
+      (!('comments' in data) || isValidBoundedList(data.comments, 50)) &&
+      (!('socialMedia' in data) || data.socialMedia is map) &&
+      (!('isBlocked' in data) || data.isBlocked is bool) &&
+      isOptString(data, 'blockerNote', 500) &&
+      isOptString(data, 'completedAt', 40) &&
+      (!('archived' in data) || data.archived is bool) &&
+      isOptString(data, 'archivedAt', 40) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidTaskTemplate(data) {
+      return data.keys().hasAll([
+        'name', 'title', 'department', 'category', 'priority',
+        'estimatedHours', 'requiresFinalApproval', 'createdByUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'name', 'title', 'companyId', 'department', 'category', 'briefing',
+        'priority', 'estimatedHours', 'workflowTemplateId', 'requiresFinalApproval',
+        'subtasks', 'createdByUid', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidString(data.name, 1, 100) &&
+      isValidString(data.title, 1, 200) &&
+      isOptString(data, 'companyId', 128) &&
+      isValidString(data.department, 1, 60) &&
+      isValidString(data.category, 1, 60) &&
+      isOptString(data, 'briefing', 4000) &&
+      data.priority in ['low', 'medium', 'high', 'urgent'] &&
+      data.estimatedHours is number && data.estimatedHours >= 0 && data.estimatedHours <= 1000 &&
+      isOptString(data, 'workflowTemplateId', 128) &&
+      data.requiresFinalApproval is bool &&
+      (!('subtasks' in data) || isValidBoundedList(data.subtasks, 30)) &&
+      isValidId(data.createdByUid) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll([
+        'taskId', 'taskCode', 'taskTitle', 'companyId', 'department',
+        'actorId', 'actorUid', 'action', 'summary', 'timestamp'
+      ]) &&
+      data.keys().hasOnly([
+        'taskId', 'taskCode', 'taskTitle', 'companyId', 'department',
+        'actorId', 'actorUid', 'action', 'summary', 'previousValue', 'newValue', 'comment', 'timestamp'
+      ]) &&
+      isValidString(data.taskId, 1, 128) &&
+      isValidString(data.taskCode, 1, 24) &&
+      isValidString(data.taskTitle, 1, 200) &&
+      isValidString(data.companyId, 1, 128) &&
+      isValidString(data.department, 1, 60) &&
+      isValidString(data.actorId, 1, 128) &&
+      isValidId(data.actorUid) &&
+      isValidString(data.action, 1, 48) &&
+      isValidString(data.summary, 1, 500) &&
+      isOptString(data, 'previousValue', 200) &&
+      isOptString(data, 'newValue', 200) &&
+      isOptString(data, 'comment', 1000) &&
+      data.timestamp is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientId', 'type', 'title', 'message', 'read', 'createdByUid', 'createdAt']) &&
+        data.keys().hasOnly(['recipientId', 'type', 'title', 'message', 'taskId', 'taskCode', 'read', 'createdByUid', 'createdAt']) &&
+        isValidString(data.recipientId, 1, 128) &&
+        isValidString(data.type, 1, 40) &&
+        isValidString(data.title, 1, 160) &&
+        isValidString(data.message, 1, 500) &&
+        isOptString(data, 'taskId', 128) &&
+        isOptString(data, 'taskCode', 24) &&
+        data.read is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTimeEntry(data) {
+      return data.keys().hasAll(['taskId', 'employeeId', 'createdByUid', 'minutes', 'source', 'createdAt']) &&
+        data.keys().hasOnly(['taskId', 'employeeId', 'createdByUid', 'minutes', 'note', 'startedAt', 'endedAt', 'source', 'createdAt']) &&
+        isValidString(data.taskId, 1, 128) &&
+        isValidString(data.employeeId, 1, 128) &&
+        isValidId(data.createdByUid) &&
+        data.minutes is number && data.minutes >= 1 && data.minutes <= 1440 &&
+        isOptString(data, 'note', 400) &&
+        isOptString(data, 'startedAt', 40) &&
+        isOptString(data, 'endedAt', 40) &&
+        data.source in ['timer', 'manual'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSavedView(data) {
+      return data.keys().hasAll(['name', 'filters', 'shared', 'createdById', 'createdByUid', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'filters', 'shared', 'createdById', 'createdByUid', 'createdAt']) &&
+        isValidString(data.name, 1, 60) &&
+        data.filters is map &&
+        data.shared is bool &&
+        isValidString(data.createdById, 1, 128) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Admin Markers
+    // ------------------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(uid) && isValidAdminMarker(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        ((isBootstrappedAdminEmail() && request.auth.uid == uid) || isAdmin());
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Private User PII (Split Collection Isolation)
+    // ------------------------------------------------------------------
+    match /users/{uid}/private/info {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(uid) && isOwner(uid) &&
+        isValidUserPrivateInfo(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && (isOwner(uid) || isAdmin()) &&
+        isValidUserPrivateInfo(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'timezone', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Workspaces Root
+    // ------------------------------------------------------------------
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) && (isWorkspaceMember(workspaceId) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(workspaceId) && isVerified() && isAdmin() &&
+        isValidWorkspace(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(workspaceId) && isWorkspaceMember(workspaceId) &&
+        isValidWorkspace(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['categories', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      // Members Directory (NO PII stored here)
+      match /members/{memberId} {
+        allow get: if isValidId(memberId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isValidId(memberId) && isVerified() &&
+          isValidMember(incoming()) &&
+          incoming().id == memberId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              memberId == request.auth.uid &&
+              incoming().authUid == request.auth.uid &&
+              incoming().canApproveFinal == false &&
+              incoming().canManageUsers == false &&
+              incoming().canManageCompanies == false &&
+              incoming().canViewAllCompanies == false
+            )
+          );
+        allow update: if isValidId(memberId) && isWorkspaceMember(workspaceId) &&
+          isValidMember(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              memberId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'initials', 'avatarBg', 'avatarText', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(memberId) && isAdmin();
+      }
+
+      // Companies
+      match /companies/{companyId} {
+        allow get: if isValidId(companyId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isValidId(companyId) && isAdmin() &&
+          isValidCompany(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(companyId) && isAdmin() &&
+          isValidCompany(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'shortCode', 'color', 'softBg', 'sector', 'archived', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Custom Workflow Templates
+      match /workflows/{workflowId} {
+        allow get: if isValidId(workflowId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isValidId(workflowId) && isWorkspaceMember(workspaceId) &&
+          isValidWorkflow(incoming()) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(workflowId) && isWorkspaceMember(workspaceId) &&
+          isValidWorkflow(incoming()) &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'category', 'stages', 'updatedAt']));
+        allow delete: if isValidId(workflowId) && (isAdmin() || (isWorkspaceMember(workspaceId) && existing().createdByUid == request.auth.uid));
+      }
+
+      // Reusable Task Templates
+      match /taskTemplates/{templateId} {
+        allow get: if isValidId(templateId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isValidId(templateId) && isWorkspaceMember(workspaceId) &&
+          isValidTaskTemplate(incoming()) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(templateId) && isWorkspaceMember(workspaceId) &&
+          isValidTaskTemplate(incoming()) &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time;
+        allow delete: if isValidId(templateId) && (isAdmin() || (isWorkspaceMember(workspaceId) && existing().createdByUid == request.auth.uid));
+      }
+
+      // Recurring Task Rules
+      match /recurringRules/{ruleId} {
+        allow get: if isValidId(ruleId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isValidId(ruleId) && isWorkspaceMember(workspaceId) &&
+          isValidRecurringRule(incoming()) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(ruleId) && isWorkspaceMember(workspaceId) &&
+          isValidRecurringRule(incoming()) &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'companyId', 'department', 'category', 'briefing',
+              'assignedToId', 'reviewerId', 'priority', 'frequency', 'nextDueDate',
+              'estimatedHours', 'workflowTemplateId', 'requiresFinalApproval',
+              'active', 'lastGeneratedAt', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(ruleId) && (isAdmin() || (isWorkspaceMember(workspaceId) && existing().createdByUid == request.auth.uid));
+      }
+
+      // Tasks (with approval gate & bounded arrays)
+      match /tasks/{taskId} {
+        allow get: if isValidId(taskId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isValidId(taskId) && isWorkspaceMember(workspaceId) &&
+          isValidTask(incoming()) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(taskId) && isWorkspaceMember(workspaceId) &&
+          isValidTask(incoming()) &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              // Mandatory approval gate: cannot transition to completed unless approved
+              (incoming().status != 'completed' || incoming().requiresFinalApproval == false || incoming().approvalStatus == 'approved') &&
+              (
+                // Action: Approve / Review decision (requires approver permission or assigned reviewer)
+                (
+                  (isWorkspaceApprover(workspaceId) || existing().reviewerId == request.auth.uid) &&
+                  incoming().diff(existing()).affectedKeys().hasOnly([
+                    'status', 'approvalStatus', 'materiallyChangedSinceApproval',
+                    'approvalHistory', 'stageEnteredAt', 'updatedAt'
+                  ])
+                ) ||
+                // Action: Standard collaborative task edit / handover / subtask / comment update
+                (
+                  incoming().diff(existing()).affectedKeys().hasOnly([
+                    'title', 'companyId', 'department', 'category', 'briefing',
+                    'assignedToId', 'previousAssigneeIds', 'reviewerId', 'nextAssigneeId',
+                    'stageEnteredAt', 'priority', 'startDate', 'deadline',
+                    'scheduledHour', 'durationHours', 'estimatedHours', 'actualHours',
+                    'status', 'workflowTemplateId', 'currentStageIndex',
+                    'requiresFinalApproval', 'approvalStatus', 'materiallyChangedSinceApproval',
+                    'subtasks', 'attachments', 'comments', 'socialMedia',
+                    'isBlocked', 'blockerNote', 'completedAt', 'archived', 'archivedAt', 'updatedAt'
+                  ]) &&
+                  // Non-approvers cannot directly set approvalStatus to 'approved'
+                  (incoming().approvalStatus == existing().approvalStatus || incoming().approvalStatus != 'approved' || isWorkspaceApprover(workspaceId))
+                )
+              )
+            )
+          );
+        allow delete: if isValidId(taskId) && isAdmin();
+      }
+
+      // Append-Only Activity Audit Log
+      match /activities/{activityId} {
+        allow get: if isValidId(activityId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isValidId(activityId) && isWorkspaceMember(workspaceId) &&
+          isValidActivity(incoming()) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().timestamp == request.time;
+        allow update, delete: if false;
+      }
+
+      // Notifications
+      match /notifications/{notifId} {
+        allow get: if isValidId(notifId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isValidId(notifId) && isWorkspaceMember(workspaceId) &&
+          isValidNotification(incoming()) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if isValidId(notifId) && isWorkspaceMember(workspaceId) &&
+          isValidNotification(incoming()) &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+        allow delete: if isValidId(notifId) && isAdmin();
+      }
+
+      // Time Entries
+      match /timeEntries/{entryId} {
+        allow get: if isValidId(entryId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isValidId(entryId) && isWorkspaceMember(workspaceId) &&
+          isValidTimeEntry(incoming()) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update, delete: if isValidId(entryId) && isAdmin();
+      }
+
+      // Saved Filter Views
+      match /savedViews/{viewId} {
+        allow get: if isValidId(viewId) && isWorkspaceMember(workspaceId) &&
+          (existing().shared == true || existing().createdByUid == request.auth.uid || isAdmin());
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isValidId(viewId) && isWorkspaceMember(workspaceId) &&
+          isValidSavedView(incoming()) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if isValidId(viewId) && isWorkspaceMember(workspaceId) &&
+          isValidSavedView(incoming()) &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          (isAdmin() || existing().createdByUid == request.auth.uid);
+        allow delete: if isValidId(viewId) && isWorkspaceMember(workspaceId) &&
+          (isAdmin() || existing().createdByUid == request.auth.uid);
+      }
+    }
+  }
+}
