@@ -40,7 +40,6 @@ function AppShell() {
     workspaceLoading,
     currentMemberStatus,
     initializeWorkspace,
-    enterDemoMode,
     signOutUser,
     getCompany,
     toasts,
@@ -162,14 +161,7 @@ function AppShell() {
             </button>
           </div>
 
-          <div className="flex items-center justify-between border-t border-[#F0F1F6] pt-4 text-xs dark:border-[#212533]">
-            <button
-              type="button"
-              onClick={enterDemoMode}
-              className="font-medium text-[#624CD4] hover:underline cursor-pointer dark:text-[#B7A9FA]"
-            >
-              Explore local demo mode instead
-            </button>
+          <div className="flex items-center justify-end border-t border-[#F0F1F6] pt-4 text-xs dark:border-[#212533]">
             <button
               type="button"
               onClick={signOutUser}

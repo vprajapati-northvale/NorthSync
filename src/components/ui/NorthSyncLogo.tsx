@@ -8,46 +8,21 @@ interface NorthSyncLogoProps {
 }
 
 const SIZE_MAP = {
-  sm: { box: 'h-7 w-7 rounded-lg', icon: 'h-4 w-4' },
-  md: { box: 'h-8 w-8 rounded-lg', icon: 'h-5 w-5' },
-  lg: { box: 'h-10 w-10 rounded-xl', icon: 'h-6 w-6' },
-  xl: { box: 'h-12 w-12 rounded-2xl', icon: 'h-7 w-7' },
+  sm: { box: 'h-7 w-7 rounded-lg', icon: 'h-7 w-7' },
+  md: { box: 'h-8 w-8 rounded-lg', icon: 'h-8 w-8' },
+  lg: { box: 'h-11 w-11 rounded-xl', icon: 'h-11 w-11' },
+  xl: { box: 'h-14 w-14 rounded-2xl', icon: 'h-14 w-14' },
 };
 
-/**
- * Minimalist geometric mark for NorthSync:
- * Two synchronized planes forming an abstract "N" and north-pointing compass vector,
- * anchored by a mint north-star dot signifying real-time multi-company alignment.
- */
-export function NorthSyncMark({ className = 'h-5 w-5' }: { className?: string }) {
+const LOGO_SRC = '/assets/aistudio/NS_LOGO_DESIGN_6fbd6124.jpg';
+
+export function NorthSyncMark({ className = 'h-5 w-5 rounded-md' }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 32 32"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      aria-hidden="true"
-    >
-      {/* Left ascending north pillar */}
-      <path
-        d="M8.5 23.5V10.5C8.5 9.12 10.17 8.43 11.14 9.41L20.86 19.19"
-        stroke="currentColor"
-        strokeWidth="2.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {/* Right synchronized ascending pillar pointing north */}
-      <path
-        d="M23.5 8.5V21.5C23.5 22.88 21.83 23.57 20.86 22.59L16 17.7"
-        stroke="currentColor"
-        strokeOpacity="0.82"
-        strokeWidth="2.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {/* North star sync dot */}
-      <circle cx="23.5" cy="8.5" r="2.6" fill="#5EEAD4" />
-    </svg>
+    <img
+      src={LOGO_SRC}
+      alt="NorthSync"
+      className={`object-cover bg-black ${className}`}
+    />
   );
 }
 
@@ -57,9 +32,13 @@ export function NorthSyncLogo({ size = 'md', showWordmark = false, subtitle, cla
   return (
     <div className={`inline-flex items-center gap-2.5 ${className}`}>
       <span
-        className={`flex shrink-0 items-center justify-center bg-[#624CD4] text-white shadow-sm ring-1 ring-inset ring-white/15 ${s.box}`}
+        className={`flex shrink-0 items-center justify-center overflow-hidden bg-black shadow-sm ring-1 ring-inset ring-black/10 dark:ring-white/15 ${s.box}`}
       >
-        <NorthSyncMark className={s.icon} />
+        <img
+          src={LOGO_SRC}
+          alt="NorthSync logo"
+          className="h-full w-full object-cover scale-110"
+        />
       </span>
       {showWordmark && (
         <div className="min-w-0 leading-tight">

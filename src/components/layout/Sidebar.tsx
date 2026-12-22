@@ -92,7 +92,6 @@ export function Sidebar({
           <NorthSyncLogo
             size="md"
             showWordmark={!collapsed}
-            subtitle={!collapsed ? 'Master Tracker' : undefined}
           />
         </button>
 
