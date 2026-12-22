@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Clock, ShieldCheck, UserCheck, X } from 'lucide-react';
+import { Check, Clock, ShieldCheck, Trash2, UserCheck, X } from 'lucide-react';
 import { Department, Employee, UserRole } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
 import {
@@ -19,7 +19,7 @@ interface DraftAssignment {
 }
 
 export function AccessManagementPanel({ showMatrix = true }: { showMatrix?: boolean }) {
-  const { state, currentUser, approveMemberRequest, rejectMemberRequest, updateEmployee } = useStore();
+  const { state, currentUser, approveMemberRequest, rejectMemberRequest, removeMember, updateEmployee } = useStore();
   const canManage = isManagerOrDirector(currentUser);
   const tz = state.settings.timezone;
 
@@ -49,6 +49,7 @@ export function AccessManagementPanel({ showMatrix = true }: { showMatrix?: bool
   );
 
   const [drafts, setDrafts] = useState<Record<string, DraftAssignment>>({});
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
 
   if (!canManage) return null;
 
@@ -225,12 +226,44 @@ export function AccessManagementPanel({ showMatrix = true }: { showMatrix?: bool
                       <button
                         type="button"
                         onClick={() => rejectMemberRequest(emp.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EE] px-2.5 py-1.5 text-xs font-medium text-[#6B7280] hover:border-red-200 hover:bg-red-50 hover:text-red-700 dark:border-[#232630] dark:text-[#8E95A8] dark:hover:bg-red-500/10 dark:hover:text-red-300 cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EE] px-2.5 py-1.5 text-xs font-medium text-[#6B7280] hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700 dark:border-[#232630] dark:text-[#8E95A8] dark:hover:bg-amber-500/10 dark:hover:text-amber-300 cursor-pointer"
                         title="Decline access request"
                       >
                         <X className="h-3.5 w-3.5" />
                         Decline
                       </button>
+
+                      {confirmRemoveId === emp.id ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await removeMember(emp.id);
+                              setConfirmRemoveId(null);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-700 cursor-pointer"
+                          >
+                            Confirm delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveId(null)}
+                            className="rounded-lg border border-[#E5E7EE] px-2 py-1.5 text-xs font-medium text-[#6B7280] hover:bg-[#F3F4F6] dark:border-[#232630] dark:text-[#8E95A8] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemoveId(emp.id)}
+                          className="inline-flex items-center justify-center rounded-lg border border-[#E5E7EE] p-1.5 text-[#8A909E] hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:border-[#232630] dark:text-[#8E95A8] dark:hover:bg-red-500/10 dark:hover:text-red-300 cursor-pointer"
+                          title="Remove profile and access permanently"
+                          aria-label={`Remove ${emp.name}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

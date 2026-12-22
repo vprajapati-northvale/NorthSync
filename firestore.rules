@@ -488,7 +488,13 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly(['name', 'initials', 'avatarBg', 'avatarText', 'updatedAt'])
             )
           );
-        allow delete: if isValidId(memberId) && isAdmin();
+        allow delete: if isValidId(memberId) && isVerified() &&
+          memberId != request.auth.uid && (
+            isAdmin() || (
+              isWorkspaceManager(workspaceId) &&
+              existing().role != 'Director'
+            )
+          );
       }
 
       // Companies

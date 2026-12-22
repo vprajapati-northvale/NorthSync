@@ -282,6 +282,7 @@ interface StoreContextValue {
   updateEmployee: (employeeId: string, patch: Partial<Employee>) => void;
   approveMemberRequest: (memberId: string, role: UserRole, department: Department, companyIds: string[]) => void;
   rejectMemberRequest: (memberId: string) => void;
+  removeMember: (memberId: string) => Promise<boolean>;
   addCategory: (category: string) => void;
   // Notifications & user
   markNotificationRead: (notificationId: string) => void;
@@ -593,9 +594,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const unsub = onSnapshot(
       memberRef,
       (snap) => {
-        if (!snap.exists()) return;
-        const d = snap.data();
         const isDir = authUser.email === BOOTSTRAPPED_ADMIN_EMAIL;
+        if (!snap.exists()) {
+          if (!isDir) {
+            setCurrentMemberStatus('rejected');
+            setMyMemberScope(null);
+          }
+          return;
+        }
+        const d = snap.data();
         const status: AccessStatus = isDir ? 'approved' : ((d.accessStatus || 'approved') as AccessStatus);
         setCurrentMemberStatus(status);
         setMyRequestNote(typeof d.requestNote === 'string' ? d.requestNote : '');
@@ -3648,6 +3655,62 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [state.employees, isLiveMode, authUser, showToast]
   );
 
+  const removeMember = useCallback(
+    async (memberId: string): Promise<boolean> => {
+      const target = state.employees.find((e) => e.id === memberId);
+      if (!target) return false;
+
+      if (memberId === currentUser.id || (authUser && memberId === authUser.uid)) {
+        showToast({
+          title: 'Cannot remove yourself',
+          description: 'You cannot delete your own active account and access.',
+          variant: 'warning',
+        });
+        return false;
+      }
+
+      const actorIsAdmin =
+        currentUser.role === 'Director' ||
+        authUser?.email === BOOTSTRAPPED_ADMIN_EMAIL ||
+        currentUser.permissions.canManageCompanies;
+      if (target.role === 'Director' && !actorIsAdmin) {
+        showToast({
+          title: 'Permission required',
+          description: 'Only a Director or Administrator can remove a Director account.',
+          variant: 'error',
+        });
+        return false;
+      }
+
+      if (isLiveMode && authUser) {
+        try {
+          await deleteDoc(doc(db, 'workspaces', WORKSPACE_ID, 'members', memberId));
+        } catch (e) {
+          handleFirestoreError(e, OperationType.DELETE, `workspaces/${WORKSPACE_ID}/members/${memberId}`);
+          showToast({
+            title: 'Could not remove member',
+            description: 'You may not have permission to delete this profile.',
+            variant: 'error',
+          });
+          return false;
+        }
+      }
+
+      setState((prev) => ({
+        ...prev,
+        employees: prev.employees.filter((e) => e.id !== memberId),
+      }));
+
+      showToast({
+        title: `${target.name} removed`,
+        description: 'Their profile and workspace access have been deleted.',
+        variant: 'info',
+      });
+      return true;
+    },
+    [state.employees, currentUser, isLiveMode, authUser, showToast]
+  );
+
   const addCategory = useCallback(
     (category: string) => {
       const trimmed = category.trim();
@@ -3806,6 +3869,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateEmployee,
       approveMemberRequest,
       rejectMemberRequest,
+      removeMember,
       addCategory,
       markNotificationRead,
       markAllNotificationsRead,
@@ -3825,7 +3889,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       markCommentsRead, bulkUpdateTasks, saveFilterView, deleteFilterView, addAttachment,
       createWorkflowTemplate, updateWorkflowTemplate, deleteWorkflowTemplate, createRecurringRule, updateRecurringRule,
       deleteRecurringRule, generateDueRecurringTasks, startTimer, pauseTimer, resumeTimer, submitTimerWork, logManualTime,
-      addCompany, renameCompany, toggleArchiveCompany, addEmployee, updateEmployee, approveMemberRequest, rejectMemberRequest, addCategory, markNotificationRead,
+      addCompany, renameCompany, toggleArchiveCompany, addEmployee, updateEmployee, approveMemberRequest, rejectMemberRequest, removeMember, addCategory, markNotificationRead,
       markAllNotificationsRead, switchCurrentUser, updateSettings, resetDemoData,
     ]
   );

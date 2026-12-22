@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Check, Clock, X } from 'lucide-react';
+import { AlertTriangle, Check, Clock, Trash2, X } from 'lucide-react';
 import { Employee } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
 import { ACTION_LABELS, filterAccessibleTasks, formatDateTime, formatShortDate, isManagerOrDirector, isTaskOverdue } from '@/src/lib/utils';
@@ -11,10 +11,11 @@ interface TeamOverviewPageProps {
 }
 
 export function TeamOverviewPage({ onOpenTask }: TeamOverviewPageProps) {
-  const { state, currentUser, getCompany, updateEmployee } = useStore();
+  const { state, currentUser, authUser, getCompany, updateEmployee, removeMember } = useStore();
   const [selectedEmp, setSelectedEmp] = useState<Employee | null>(null);
   const [deptFilter, setDeptFilter] = useState('all');
   const [capacityDraft, setCapacityDraft] = useState<string>('40');
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const tz = state.settings.timezone;
 
   const canManageCapacity = isManagerOrDirector(currentUser);
@@ -281,7 +282,7 @@ export function TeamOverviewPage({ onOpenTask }: TeamOverviewPageProps) {
       {/* Detailed Employee Drawer */}
       {selectedEmp && selectedDetail && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          <div className="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px]" onClick={() => setSelectedEmp(null)} />
+          <div className="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px]" onClick={() => { setSelectedEmp(null); setConfirmRemove(false); }} />
           <div className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-[#E6E7EF] bg-white shadow-2xl dark:border-[#242938] dark:bg-[#141720]">
             <div className="flex items-center justify-between border-b border-[#F0F1F6] px-5 py-4 dark:border-[#212533]">
               <div className="flex items-center gap-3 min-w-0">
@@ -296,7 +297,7 @@ export function TeamOverviewPage({ onOpenTask }: TeamOverviewPageProps) {
                 </div>
               </div>
               <button
-                onClick={() => setSelectedEmp(null)}
+                onClick={() => { setSelectedEmp(null); setConfirmRemove(false); }}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 cursor-pointer"
                 aria-label="Close drawer"
               >
@@ -416,6 +417,59 @@ export function TeamOverviewPage({ onOpenTask }: TeamOverviewPageProps) {
                   )}
                 </div>
               </div>
+
+              {canManageCapacity &&
+                selectedEmp.id !== currentUser.id &&
+                (!authUser || selectedEmp.id !== authUser.uid) &&
+                (selectedEmp.role !== 'Director' ||
+                  currentUser.role === 'Director' ||
+                  authUser?.email === 'vprajapati@northvale.ae' ||
+                  currentUser.permissions.canManageCompanies) && (
+                  <div className="rounded-xl border border-red-200/80 bg-red-50/40 p-4 dark:border-red-500/25 dark:bg-red-500/5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-red-700 dark:text-red-300">Remove member &amp; access</p>
+                        <p className="text-[11px] text-red-600/80 dark:text-red-300/75">
+                          Deletes this profile and revokes workspace access immediately.
+                        </p>
+                      </div>
+                      {confirmRemove ? (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const ok = await removeMember(selectedEmp.id);
+                              if (ok) {
+                                setConfirmRemove(false);
+                                setSelectedEmp(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemove(false)}
+                            className="rounded-lg border border-[#E2E4ED] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B5565] dark:border-[#2A3042] dark:bg-[#191D28] dark:text-[#CBD5E1] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemove(true)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:bg-transparent dark:text-red-300 dark:hover:bg-red-500/10 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
             </div>
           </div>
         </div>

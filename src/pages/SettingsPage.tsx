@@ -65,6 +65,7 @@ export function SettingsPage() {
     toggleArchiveCompany,
     addEmployee,
     updateEmployee,
+    removeMember,
     addCategory,
     createWorkflowTemplate,
     updateWorkflowTemplate,
@@ -103,7 +104,12 @@ export function SettingsPage() {
   const [empRole, setEmpRole] = useState<UserRole>('Content Writer');
   const [empDept, setEmpDept] = useState<Department>('Content & Editorial');
   const [expandedEmpId, setExpandedEmpId] = useState<string | null>(null);
+  const [confirmRemoveEmpId, setConfirmRemoveEmpId] = useState<string | null>(null);
   const canManageTeam = isManagerOrDirector(currentUser);
+  const actorCanRemoveDirector =
+    currentUser.role === 'Director' ||
+    authUser?.email === 'vprajapati@northvale.ae' ||
+    currentUser.permissions.canManageCompanies;
 
   // Custom category form
   const [newCategory, setNewCategory] = useState('');
@@ -1196,7 +1202,14 @@ export function SettingsPage() {
                             <div className="flex items-center gap-2.5">
                               <Avatar employee={emp} size="sm" />
                               <div>
-                                <p className="text-xs font-semibold text-[#171923] dark:text-[#EEF0F4]">{emp.name}</p>
+                                <div className="flex items-center gap-1.5">
+                                  <p className="text-xs font-semibold text-[#171923] dark:text-[#EEF0F4]">{emp.name}</p>
+                                  {emp.accessStatus === 'rejected' && (
+                                    <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-700 dark:bg-red-500/15 dark:text-red-300">
+                                      Declined
+                                    </span>
+                                  )}
+                                </div>
                                 {emp.email && <p className="text-[11px] text-[#7B8396]">{emp.email}</p>}
                               </div>
                             </div>
@@ -1378,6 +1391,55 @@ export function SettingsPage() {
                                   )}
                                 </div>
                               </div>
+
+                              {/* Remove Member & Access */}
+                              {(() => {
+                                const isSelf = emp.id === currentUser.id || (authUser ? emp.id === authUser.uid : false);
+                                const blockedDirector = emp.role === 'Director' && !actorCanRemoveDirector;
+                                if (isSelf || blockedDirector) return null;
+                                const isConfirming = confirmRemoveEmpId === emp.id;
+                                return (
+                                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E6E7EF] pt-3.5 dark:border-[#242938]">
+                                    <p className="text-[11px] text-[#6B7280] dark:text-[#9AA3B5]">
+                                      Permanently delete <strong className="font-medium text-[#171923] dark:text-[#EEF0F4]">{emp.name}</strong>&apos;s profile and revoke all workspace access.
+                                    </p>
+                                    {isConfirming ? (
+                                      <div className="flex items-center gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            const ok = await removeMember(emp.id);
+                                            if (ok) {
+                                              setConfirmRemoveEmpId(null);
+                                              setExpandedEmpId(null);
+                                            }
+                                          }}
+                                          className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                          Confirm remove
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmRemoveEmpId(null)}
+                                          className="rounded-lg border border-[#E2E4ED] bg-white px-3 py-1.5 text-xs font-medium text-[#4B5565] hover:bg-[#F5F6FA] dark:border-[#2A3042] dark:bg-[#191D28] dark:text-[#CBD5E1] cursor-pointer"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmRemoveEmpId(emp.id)}
+                                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:bg-transparent dark:text-red-400 dark:hover:bg-red-500/10 cursor-pointer"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                        Remove member
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </td>
                           </tr>
                         )}
