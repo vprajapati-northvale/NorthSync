@@ -9,7 +9,16 @@ interface ApprovalsPageProps {
 }
 
 export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
-  const { state, currentUser, getCompany, getEmployee, reviewTask, bulkApproveTasks, nudgeTaskReviewer } = useStore();
+  const {
+    state,
+    currentUser,
+    getCompany,
+    getEmployee,
+    reviewTask,
+    bulkApproveTasks,
+    bulkRequestChangesTasks,
+    nudgeTaskReviewer,
+  } = useStore();
   const [tab, setTab] = useState<'awaiting_me' | 'submitted' | 'approved' | 'changes'>('awaiting_me');
   const [comments, setComments] = useState<Record<string, string>>({});
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -82,6 +91,15 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
     }
   };
 
+  const handleBulkRequestChanges = () => {
+    if (validSelectedIds.length === 0) return;
+    const count = bulkRequestChangesTasks(validSelectedIds, bulkComment.trim());
+    if (count > 0) {
+      setSelectedIds([]);
+      setBulkComment('');
+    }
+  };
+
   const handleDecision = (taskId: string, decision: 'approved' | 'changes_requested') => {
     const comment = comments[taskId] || '';
     reviewTask(taskId, decision, comment);
@@ -123,9 +141,9 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
         ))}
       </div>
 
-      {/* Bulk approve bar */}
+      {/* Bulk approve & request changes bar */}
       {selectableIds.length > 0 && (
-        <div className="flex flex-col gap-3 rounded-xl border border-[#E6E7EF] bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-[#242938] dark:bg-[#151821]">
+        <div className="flex flex-col gap-3 rounded-xl border border-[#E6E7EF] bg-white p-3.5 lg:flex-row lg:items-center lg:justify-between dark:border-[#242938] dark:bg-[#151821]">
           <div className="flex items-center gap-3">
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#171923] dark:text-[#EEF0F4] cursor-pointer">
               <input
@@ -143,24 +161,35 @@ export function ApprovalsPage({ onOpenTask }: ApprovalsPageProps) {
             )}
           </div>
 
-          <div className="flex flex-1 flex-col gap-2 sm:max-w-lg sm:flex-row sm:items-center sm:justify-end">
+          <div className="flex flex-1 flex-col gap-2 lg:max-w-2xl sm:flex-row sm:items-center sm:justify-end">
             <input
               type="text"
               value={bulkComment}
               onChange={(e) => setBulkComment(e.target.value)}
               disabled={validSelectedIds.length === 0}
-              placeholder="Optional note applied to selected approvals..."
+              placeholder="Note or change feedback applied to selected reviews..."
               className="flex-1 rounded-lg border border-[#E6E7EF] bg-[#FAFBFD] px-3 py-1.5 text-xs focus:border-[#7661E2] focus:bg-white focus:outline-none disabled:opacity-50 dark:border-[#2A3042] dark:bg-[#1C202D] dark:text-[#EEF0F4]"
             />
-            <button
-              type="button"
-              onClick={handleBulkApprove}
-              disabled={validSelectedIds.length === 0}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-40 whitespace-nowrap cursor-pointer"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Approve selected ({validSelectedIds.length})
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleBulkRequestChanges}
+                disabled={validSelectedIds.length === 0}
+                className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-40 whitespace-nowrap dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300 cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Request changes
+              </button>
+              <button
+                type="button"
+                onClick={handleBulkApprove}
+                disabled={validSelectedIds.length === 0}
+                className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-40 whitespace-nowrap cursor-pointer"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Approve selected ({validSelectedIds.length})
+              </button>
+            </div>
           </div>
         </div>
       )}

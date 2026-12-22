@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { FolderKanban, Loader2, ShieldCheck } from 'lucide-react';
+import { Loader2, ShieldCheck } from 'lucide-react';
 import { useStore } from '@/src/context/StoreContext';
+import { NorthSyncLogo } from '@/src/components/ui/NorthSyncLogo';
 
 export function AuthScreen() {
   const { signInWithGoogle, enterDemoMode, authError } = useStore();
@@ -19,19 +20,17 @@ export function AuthScreen() {
     <div className="canvas-ambient flex min-h-screen items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl border border-[#E6E7EF] bg-white p-8 shadow-sm dark:border-[#242938] dark:bg-[#151821]">
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#624CD4] text-white shadow-sm">
-            <FolderKanban className="h-5 w-5" />
-          </span>
+          <NorthSyncLogo size="lg" />
           <div>
             <h1 className="font-display text-xl font-bold tracking-tight text-[#171923] dark:text-[#EEF0F4]">
-              Norfolk
+              NorthSync
             </h1>
             <p className="text-xs font-medium text-[#7B8396] dark:text-[#8E96AA]">Master Tracker</p>
           </div>
         </div>
 
         <p className="mt-5 text-sm leading-relaxed text-[#4B5565] dark:text-[#CBD5E1]">
-          Centralized operations, task workflows, approvals, and daily accountability across all six Norfolk companies.
+          Centralized operations, task workflows, approvals, and daily accountability across all six NorthSync companies.
         </p>
 
         {authError && (

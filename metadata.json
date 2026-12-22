@@ -1,5 +1,5 @@
 {
-  "name": "Norfolk — Master Tracker",
+  "name": "NorthSync — Master Tracker",
   "description": "Internal multi-company work management, task tracking, approvals, and director daily summary platform.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

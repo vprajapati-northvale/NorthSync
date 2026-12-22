@@ -361,7 +361,7 @@ export function DailySummaryPage({ onOpenTask }: DailySummaryPageProps) {
         <EmptyState
           icon={FileText}
           title="No activities recorded for this selection"
-          description="Select another date range or company filter to inspect historical activity across Norfolk."
+          description="Select another date range or company filter to inspect historical activity across NorthSync."
         />
       ) : (
         <>

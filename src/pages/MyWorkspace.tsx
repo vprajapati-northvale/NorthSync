@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, Pause, Play, Plus, Send, Timer } from 'lucide-react';
+import { Clock, GanttChartSquare, Pause, Play, Plus, Send, Timer } from 'lucide-react';
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useStore } from '@/src/context/StoreContext';
 import {
@@ -14,6 +14,7 @@ import {
   PRIORITY_META,
 } from '@/src/lib/utils';
 import { CompanyMark } from '@/src/components/ui/Primitives';
+import { TaskGanttRoadmap } from '@/src/components/tasks/TaskGanttRoadmap';
 
 interface MyWorkspaceProps {
   onOpenTask: (taskId: string) => void;
@@ -28,6 +29,7 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
   const todayKey = getTodayDateKey(tz);
 
   const [tab, setTab] = useState<'overdue' | 'upcoming' | 'completed' | 'approvals'>('overdue');
+  const [scheduleView, setScheduleView] = useState<'daily' | 'roadmap'>('daily');
   const [manualTaskId, setManualTaskId] = useState<string | null>(null);
   const [manualMinutes, setManualMinutes] = useState('30');
   const [manualNote, setManualNote] = useState('');
@@ -364,19 +366,56 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
             </div>
           </div>
 
-          {/* Daily Horizontal Timeline (Reference 2 Taskmate signature panel) */}
+          {/* Daily Horizontal Timeline / Gantt Roadmap Switcher */}
           <div className="rounded-2xl border border-[#ECEAF6] bg-white p-5 shadow-xs xl:col-span-7 dark:border-[#242938] dark:bg-[#151821]">
-            <div className="mb-4 flex items-center justify-between gap-2">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h3 className="font-display text-base font-bold text-[#171923] dark:text-[#EEF0F4]">Daily timeline</h3>
+                <h3 className="font-display text-base font-bold text-[#171923] dark:text-[#EEF0F4]">
+                  {scheduleView === 'daily' ? 'Daily timeline' : 'Project roadmap'}
+                </h3>
                 <span className="text-xs text-[#7B8396]">({tz})</span>
               </div>
-              <div className="flex items-center gap-2 text-[11px] text-[#7B8396]">
-                <span className="hidden sm:inline">Drag to reschedule · Drag edge to resize</span>
-                <Clock className="h-4 w-4 text-[#8B93A7]" />
+              <div className="flex items-center gap-2.5">
+                {scheduleView === 'daily' && (
+                  <span className="hidden text-[11px] text-[#7B8396] sm:inline">
+                    Drag to reschedule · Edge to resize
+                  </span>
+                )}
+                <div className="flex items-center gap-1 rounded-lg bg-[#EEF0F5] p-0.5 dark:bg-[#1A1E29]">
+                  <button
+                    type="button"
+                    onClick={() => setScheduleView('daily')}
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      scheduleView === 'daily'
+                        ? 'bg-white text-[#171923] shadow-xs dark:bg-[#252A39] dark:text-[#EEF0F4]'
+                        : 'text-[#606A7E] hover:text-[#171923] dark:text-[#96A0B5]'
+                    }`}
+                  >
+                    <Clock className="h-3 w-3" />
+                    Daily
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScheduleView('roadmap')}
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      scheduleView === 'roadmap'
+                        ? 'bg-white text-[#171923] shadow-xs dark:bg-[#252A39] dark:text-[#EEF0F4]'
+                        : 'text-[#606A7E] hover:text-[#171923] dark:text-[#96A0B5]'
+                    }`}
+                  >
+                    <GanttChartSquare className="h-3 w-3" />
+                    Gantt
+                  </button>
+                </div>
               </div>
             </div>
 
+            {scheduleView === 'roadmap' ? (
+              <TaskGanttRoadmap
+                tasks={myTasks.filter((t) => t.status !== 'completed')}
+                onSelectTask={onOpenTask}
+              />
+            ) : (
             <div className="custom-scrollbar overflow-x-auto pb-2 select-none">
               <div className="min-w-[600px]">
                 {/* Hour ticks */}
@@ -462,6 +501,7 @@ export function MyWorkspace({ onOpenTask, onOpenNewTask }: MyWorkspaceProps) {
                 </div>
               </div>
             </div>
+            )}
           </div>
         </div>
 

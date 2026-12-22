@@ -75,7 +75,7 @@ export function TaskTable({ tasks, onSelectTask, onCreateTask }: TaskTableProps)
       <EmptyState
         icon={MessageSquare}
         title="No matching tasks found"
-        description="Adjust your filters or add a new task across any of the six Norfolk companies."
+        description="Adjust your filters or add a new task across any of the six NorthSync companies."
         actionLabel="Add task"
         onAction={onCreateTask}
       />

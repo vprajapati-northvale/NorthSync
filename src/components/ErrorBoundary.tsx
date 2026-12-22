@@ -26,7 +26,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   }
 
   componentDidCatch(error: Error) {
-    console.error('Norfolk ErrorBoundary caught:', error);
+    console.error('NorthSync ErrorBoundary caught:', error);
   }
 
   render() {

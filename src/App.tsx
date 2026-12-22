@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Database, FolderKanban, Loader2, LogOut, Sparkles } from 'lucide-react';
+import { Calendar as CalendarIcon, Database, GanttChartSquare, Loader2, LogOut, Sparkles } from 'lucide-react';
 import { INITIAL_FILTERS, NavPage, TaskFilters, TaskStatus, TaskViewMode } from '@/src/types/models';
 import { StoreProvider, useStore } from '@/src/context/StoreContext';
 import { ErrorBoundary } from '@/src/components/ErrorBoundary';
@@ -10,6 +10,7 @@ import { TopHeader } from '@/src/components/layout/TopHeader';
 import { MobileBottomNav } from '@/src/components/layout/MobileBottomNav';
 import { filterAccessibleTasks } from '@/src/lib/utils';
 import { ToastContainer } from '@/src/components/ui/Primitives';
+import { NorthSyncLogo } from '@/src/components/ui/NorthSyncLogo';
 import { MasterDashboard } from '@/src/pages/MasterDashboard';
 import { MyWorkspace } from '@/src/pages/MyWorkspace';
 import { AllTasksPage } from '@/src/pages/AllTasksPage';
@@ -20,6 +21,7 @@ import { NotificationsPage } from '@/src/pages/NotificationsPage';
 import { CompanyWorkspace } from '@/src/pages/CompanyWorkspace';
 import { SettingsPage } from '@/src/pages/SettingsPage';
 import { TaskCalendar } from '@/src/components/tasks/TaskCalendar';
+import { TaskGanttRoadmap } from '@/src/components/tasks/TaskGanttRoadmap';
 import { CreateTaskModal } from '@/src/components/modals/CreateTaskModal';
 import { TaskDetailDrawer } from '@/src/components/modals/TaskDetailDrawer';
 import { CommandPalette } from '@/src/components/modals/CommandPalette';
@@ -48,6 +50,7 @@ function AppShell() {
   const [globalSearch, setGlobalSearch] = useState('');
   const [taskFilters, setTaskFilters] = useState<TaskFilters>(INITIAL_FILTERS);
   const [taskViewMode, setTaskViewMode] = useState<TaskViewMode>('board');
+  const [calendarViewMode, setCalendarViewMode] = useState<'calendar' | 'roadmap'>('calendar');
 
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [newTaskOpen, setNewTaskOpen] = useState(false);
@@ -73,12 +76,10 @@ function AppShell() {
   if (!authReady || workspaceLoading) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#F6F6FA] text-[#171923] dark:bg-[#0D0F14] dark:text-[#EEF0F4]">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#624CD4] text-white shadow-sm mb-4">
-          <FolderKanban className="h-6 w-6" />
-        </div>
+        <NorthSyncLogo size="xl" className="mb-4" />
         <div className="flex items-center gap-2 text-sm font-medium text-[#4B5565] dark:text-[#9AA3B5]">
           <Loader2 className="h-4 w-4 animate-spin text-[#624CD4]" />
-          <span>Loading Norfolk workspace...</span>
+          <span>Loading NorthSync workspace...</span>
         </div>
       </div>
     );
@@ -105,7 +106,7 @@ function AppShell() {
             </span>
             <div>
               <h1 className="font-display text-lg font-bold text-[#171923] dark:text-[#EEF0F4]">
-                Initialize Norfolk Workspace
+                Initialize NorthSync Workspace
               </h1>
               <p className="text-xs text-[#647087] dark:text-[#9AA3B5]">
                 Signed in as {authUser?.email}
@@ -247,15 +248,50 @@ function AppShell() {
 
               {activePage === 'calendar' && (
                 <div className="mx-auto max-w-[1440px] space-y-4 p-4 lg:p-6">
-                  <div>
-                    <h2 className="font-display text-lg font-bold text-[#171923] dark:text-[#EEF0F4]">
-                      Master Deadline Calendar
-                    </h2>
-                    <p className="text-xs text-[#647087] dark:text-[#9AA3B5]">
-                      Scheduled task deadlines across all six Norfolk companies.
-                    </p>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-lg font-bold text-[#171923] dark:text-[#EEF0F4]">
+                        {calendarViewMode === 'calendar' ? 'Master Deadline Calendar' : 'Cross-Company Gantt Roadmap'}
+                      </h2>
+                      <p className="text-xs text-[#647087] dark:text-[#9AA3B5]">
+                        {calendarViewMode === 'calendar'
+                          ? 'Scheduled task deadlines across all six NorthSync companies.'
+                          : 'Drag task bars to reschedule or drag edges to adjust duration across all six NorthSync companies.'}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1 rounded-lg border border-[#E6E7EF] bg-white p-1 dark:border-[#242938] dark:bg-[#151821]">
+                      <button
+                        type="button"
+                        onClick={() => setCalendarViewMode('calendar')}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                          calendarViewMode === 'calendar'
+                            ? 'bg-[#F4F2FE] text-[#4F3BB8] dark:bg-[#7661E2]/20 dark:text-[#CFC6FD]'
+                            : 'text-[#647087] hover:text-[#171923] dark:text-[#9AA3B5]'
+                        }`}
+                      >
+                        <CalendarIcon className="h-3.5 w-3.5" />
+                        <span>Calendar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCalendarViewMode('roadmap')}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                          calendarViewMode === 'roadmap'
+                            ? 'bg-[#F4F2FE] text-[#4F3BB8] dark:bg-[#7661E2]/20 dark:text-[#CFC6FD]'
+                            : 'text-[#647087] hover:text-[#171923] dark:text-[#9AA3B5]'
+                        }`}
+                      >
+                        <GanttChartSquare className="h-3.5 w-3.5" />
+                        <span>Gantt Roadmap</span>
+                      </button>
+                    </div>
                   </div>
-                  <TaskCalendar tasks={calendarTasks} onSelectTask={setSelectedTaskId} />
+                  {calendarViewMode === 'calendar' ? (
+                    <TaskCalendar tasks={calendarTasks} onSelectTask={setSelectedTaskId} />
+                  ) : (
+                    <TaskGanttRoadmap tasks={calendarTasks} onSelectTask={setSelectedTaskId} />
+                  )}
                 </div>
               )}
 

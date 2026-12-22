@@ -385,7 +385,7 @@ export function exportSummaryToCSV(
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `norfolk-daily-summary-${filenameLabel}.csv`;
+  link.download = `northsync-daily-summary-${filenameLabel}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -407,7 +407,7 @@ export function exportSummaryToPDF(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
   doc.setTextColor(23, 25, 35);
-  doc.text('Norfolk — Master Tracker', 40, 44);
+  doc.text('NorthSync — Master Tracker', 40, 44);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(11);
@@ -460,7 +460,7 @@ export function exportSummaryToPDF(
     y += 16;
   });
 
-  doc.save(`norfolk-daily-summary-${filenameLabel}.pdf`);
+  doc.save(`northsync-daily-summary-${filenameLabel}.pdf`);
 }
 
 export const FREQUENCY_LABELS: Record<'daily' | 'weekly' | 'monthly' | 'quarterly' | 'annually', string> = {

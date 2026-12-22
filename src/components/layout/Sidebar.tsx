@@ -7,7 +7,6 @@ import {
   ChevronRight,
   ClipboardCheck,
   FileBarChart2,
-  FolderKanban,
   LayoutDashboard,
   LogOut,
   Plus,
@@ -21,6 +20,7 @@ import { NavPage } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
 import { canAccessCompany, filterAccessibleTasks } from '@/src/lib/utils';
 import { Avatar, CompanyMark } from '@/src/components/ui/Primitives';
+import { NorthSyncLogo } from '@/src/components/ui/NorthSyncLogo';
 
 interface SidebarProps {
   activePage: NavPage;
@@ -83,19 +83,11 @@ export function Sidebar({
           onClick={() => handleNav('dashboard')}
           className="flex items-center gap-2.5 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7661E2]/40 rounded-lg"
         >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#624CD4] text-white shadow-sm">
-            <FolderKanban className="h-4.5 w-4.5" />
-          </span>
-          {!collapsed && (
-            <div className="min-w-0 leading-tight">
-              <span className="block font-display text-[15px] font-bold tracking-tight text-[#171923] dark:text-[#EEF0F4] whitespace-nowrap">
-                Norfolk
-              </span>
-              <span className="block text-[11px] font-medium text-[#7B8396] dark:text-[#8E96AA] whitespace-nowrap">
-                Master Tracker
-              </span>
-            </div>
-          )}
+          <NorthSyncLogo
+            size="md"
+            showWordmark={!collapsed}
+            subtitle={!collapsed ? 'Master Tracker' : undefined}
+          />
         </button>
 
         {mobileOpen ? (

@@ -152,6 +152,7 @@ interface StoreContextValue {
   handoverTask: (taskId: string, payload: HandoverPayload) => void;
   reviewTask: (taskId: string, decision: 'approved' | 'changes_requested', comment: string, stageName?: string) => void;
   bulkApproveTasks: (taskIds: string[], comment?: string) => number;
+  bulkRequestChangesTasks: (taskIds: string[], comment?: string) => number;
   nudgeTaskReviewer: (taskId: string) => void;
   archiveTask: (taskId: string) => void;
   restoreTask: (taskId: string) => void;
@@ -326,7 +327,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!user.emailVerified) {
-        setAuthError('Please use a verified Google account to access the Norfolk workspace.');
+        setAuthError('Please use a verified Google account to access the NorthSync workspace.');
         setAuthReady(true);
         return;
       }
@@ -913,7 +914,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const batch = writeBatch(db);
         const wsRef = doc(db, 'workspaces', WORKSPACE_ID);
         batch.set(wsRef, {
-          name: 'Norfolk — Master Tracker',
+          name: 'NorthSync — Master Tracker',
           ownerId: authUser.uid,
           categories: SEED_CATEGORIES,
           timezone: 'Asia/Kolkata',
@@ -1003,7 +1004,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         await batch.commit();
         setWorkspaceNeedsSetup(false);
         showToast({
-          title: 'Norfolk workspace ready',
+          title: 'NorthSync workspace ready',
           description: includeSampleTasks
             ? 'All 6 companies, workflows, and starter records saved to Cloud Firestore.'
             : 'All 6 companies and default workflows created in Cloud Firestore.',
@@ -1675,6 +1676,90 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         title: `${eligible.length} task${eligible.length === 1 ? '' : 's'} approved`,
         description: 'All decisions recorded in the audit log.',
         variant: 'success',
+      });
+      return eligible.length;
+    },
+    [state, currentUser, isLiveMode, authUser, buildActivity, buildNotification, writeActivityFs, writeNotificationFs, showToast]
+  );
+
+  const bulkRequestChangesTasks = useCallback(
+    (taskIds: string[], comment = 'Changes requested in bulk review'): number => {
+      const eligible = taskIds
+        .map((id) => state.tasks.find((t) => t.id === id))
+        .filter((t): t is Task => Boolean(t && (t.status === 'under_review' || t.status === 'final_approval_pending')));
+      if (eligible.length === 0) return 0;
+
+      const note = comment.trim() || 'Changes requested in bulk review';
+      const now = new Date().toISOString();
+      const updatedMap = new Map<string, Task>();
+      const acts: ActivityEvent[] = [];
+      const notifs: NotificationItem[] = [];
+
+      eligible.forEach((oldTask) => {
+        const record = {
+          id: generateId('app'),
+          approverId: state.currentUserId,
+          decision: 'changes_requested' as const,
+          stage: oldTask.status === 'final_approval_pending' ? 'Final Approval' : 'Stage Review',
+          comment: note,
+          timestamp: now,
+        };
+        const updated: Task = {
+          ...oldTask,
+          status: 'changes_required',
+          approvalStatus: 'changes_requested',
+          materiallyChangedSinceApproval: false,
+          approvalHistory: [record, ...oldTask.approvalHistory].slice(0, 25),
+          updatedAt: now,
+          stageEnteredAt: now,
+        };
+        updatedMap.set(oldTask.id, updated);
+        acts.push(
+          buildActivity(state, updated, 'changes_requested', `Requested changes on "${record.stage}" for ${updated.code} (bulk).`, {
+            previousValue: STATUS_META[oldTask.status].label,
+            newValue: STATUS_META.changes_required.label,
+            comment: note,
+          })
+        );
+        if (updated.assignedToId !== state.currentUserId) {
+          notifs.push(
+            buildNotification(
+              updated.assignedToId,
+              'changes_requested',
+              `Changes requested on ${updated.code}`,
+              `${currentUser.name}: ${note}`,
+              updated
+            )
+          );
+        }
+      });
+
+      if (isLiveMode && authUser) {
+        updatedMap.forEach((updated, taskId) => {
+          updateDoc(doc(db, 'workspaces', WORKSPACE_ID, 'tasks', taskId), {
+            status: updated.status,
+            approvalStatus: updated.approvalStatus,
+            materiallyChangedSinceApproval: false,
+            approvalHistory: updated.approvalHistory,
+            stageEnteredAt: updated.stageEnteredAt,
+            updatedAt: serverTimestamp(),
+          }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `workspaces/${WORKSPACE_ID}/tasks/${taskId}`));
+        });
+        acts.forEach(writeActivityFs);
+        notifs.forEach(writeNotificationFs);
+      } else {
+        setState((prev) => ({
+          ...prev,
+          tasks: prev.tasks.map((t) => updatedMap.get(t.id) || t),
+          activities: [...acts, ...prev.activities],
+          notifications: [...notifs, ...prev.notifications],
+        }));
+      }
+
+      showToast({
+        title: `Changes requested on ${eligible.length} task${eligible.length === 1 ? '' : 's'}`,
+        description: 'Owners have been notified with your feedback.',
+        variant: 'warning',
       });
       return eligible.length;
     },
@@ -2978,6 +3063,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       handoverTask,
       reviewTask,
       bulkApproveTasks,
+      bulkRequestChangesTasks,
       nudgeTaskReviewer,
       archiveTask,
       restoreTask,
@@ -3024,7 +3110,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [
       state, currentUser, authUser, authReady, authError, isLiveMode, isDemoMode, workspaceNeedsSetup, workspaceLoading,
       toasts, dismissToast, showToast, signInWithGoogle, signOutUser, enterDemoMode, exitDemoMode, initializeWorkspace,
-      getEmployee, getCompany, createTask, updateTask, moveTaskStatus, handoverTask, reviewTask, bulkApproveTasks,
+      getEmployee, getCompany, createTask, updateTask, moveTaskStatus, handoverTask, reviewTask, bulkApproveTasks, bulkRequestChangesTasks,
       nudgeTaskReviewer, archiveTask, restoreTask, duplicateTask, saveTaskAsTemplate, deleteTaskTemplate, toggleTaskBlocker,
       addSubtask, updateSubtask, updateSubtaskStatus, deleteSubtask, addSubtaskComment, addComment, togglePinComment,
       markCommentsRead, bulkUpdateTasks, saveFilterView, deleteFilterView, addAttachment,

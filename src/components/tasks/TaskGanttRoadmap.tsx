@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, GanttChartSquare } from 'lucide-react';
+import { ChevronLeft, ChevronRight, GanttChartSquare, Layers } from 'lucide-react';
 import { Task } from '@/src/types/models';
 import { useStore } from '@/src/context/StoreContext';
 import {
@@ -56,6 +56,7 @@ export function TaskGanttRoadmap({ tasks, onSelectTask }: TaskGanttRoadmapProps)
   const todayKey = getTodayDateKey(tz);
 
   const [zoomDays, setZoomDays] = useState<14 | 28>(14);
+  const [groupByCompany, setGroupByCompany] = useState(true);
   const [windowStart, setWindowStart] = useState<string>(() => offsetDateKey(-3, todayKey));
   const [dragState, setDragState] = useState<DragState | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -76,6 +77,34 @@ export function TaskGanttRoadmap({ tasks, onSelectTask }: TaskGanttRoadmapProps)
       return a.code.localeCompare(b.code);
     });
   }, [tasks, todayKey]);
+
+  const companyIdsInTasks = useMemo(
+    () => Array.from(new Set(sortedTasks.map((t) => t.companyId))),
+    [sortedTasks]
+  );
+  const showGroupToggle = companyIdsInTasks.length > 1;
+  const activeGrouping = groupByCompany && showGroupToggle;
+
+  const displayRows = useMemo(() => {
+    if (!activeGrouping) {
+      return sortedTasks.map((task) => ({ kind: 'task' as const, task }));
+    }
+    const rows: Array<
+      | { kind: 'group'; companyId: string; count: number }
+      | { kind: 'task'; task: Task }
+    > = [];
+    const grouped = new Map<string, Task[]>();
+    sortedTasks.forEach((task) => {
+      const list = grouped.get(task.companyId) || [];
+      list.push(task);
+      grouped.set(task.companyId, list);
+    });
+    grouped.forEach((list, companyId) => {
+      rows.push({ kind: 'group', companyId, count: list.length });
+      list.forEach((task) => rows.push({ kind: 'task', task }));
+    });
+    return rows;
+  }, [activeGrouping, sortedTasks]);
 
   const computePreviewRange = (ds: DragState): { start: string; end: string } => {
     if (ds.mode === 'move') {
@@ -215,10 +244,24 @@ export function TaskGanttRoadmap({ tasks, onSelectTask }: TaskGanttRoadmapProps)
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="hidden text-[11px] text-[#7B8396] sm:inline dark:text-[#8E96AA]">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="hidden text-[11px] text-[#7B8396] md:inline dark:text-[#8E96AA]">
             Drag bars to reschedule · Drag edges to resize
           </span>
+          {showGroupToggle && (
+            <button
+              type="button"
+              onClick={() => setGroupByCompany((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                activeGrouping
+                  ? 'border-[#7661E2]/45 bg-[#F4F2FE] text-[#4F3BB8] dark:border-[#7661E2]/50 dark:bg-[#7661E2]/20 dark:text-[#CFC6FD]'
+                  : 'border-[#E6E7EF] bg-[#FAFBFD] text-[#606A7E] hover:text-[#171923] dark:border-[#2A3042] dark:bg-[#1C202D] dark:text-[#9AA3B5]'
+              }`}
+            >
+              <Layers className="h-3 w-3" />
+              By company
+            </button>
+          )}
           <div className="flex items-center gap-1 rounded-lg bg-[#EEF0F5] p-0.5 dark:bg-[#1A1E29]">
             {([14, 28] as const).map((z) => (
               <button
@@ -247,7 +290,25 @@ export function TaskGanttRoadmap({ tasks, onSelectTask }: TaskGanttRoadmapProps)
               Task ({sortedTasks.length})
             </div>
             <div>
-              {sortedTasks.map((task) => {
+              {displayRows.map((row) => {
+                if (row.kind === 'group') {
+                  const comp = getCompany(row.companyId);
+                  return (
+                    <div
+                      key={`grp-${row.companyId}`}
+                      className="flex h-8 items-center justify-between gap-2 border-b border-[#ECEEF4] bg-[#F7F8FC] px-4 dark:border-[#232836] dark:bg-[#191D29]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <CompanyMark company={comp} size="xs" />
+                        <span className="truncate text-[11px] font-bold text-[#171923] dark:text-[#EEF0F4]">
+                          {comp?.name || 'Workspace'}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-medium text-[#7B8396] tabular-nums">{row.count}</span>
+                    </div>
+                  );
+                }
+                const task = row.task;
                 const comp = getCompany(task.companyId);
                 const owner = getEmployee(task.assignedToId);
                 const stMeta = STATUS_META[task.status];
@@ -261,7 +322,7 @@ export function TaskGanttRoadmap({ tasks, onSelectTask }: TaskGanttRoadmapProps)
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <CompanyMark company={comp} size="xs" />
+                      {!activeGrouping && <CompanyMark company={comp} size="xs" />}
                       <div className="min-w-0">
                         <p className="truncate text-xs font-semibold text-[#171923] dark:text-[#EEF0F4]">
                           {task.title}
@@ -342,7 +403,16 @@ export function TaskGanttRoadmap({ tasks, onSelectTask }: TaskGanttRoadmapProps)
               )}
 
               {/* Task bars */}
-              {sortedTasks.map((task) => {
+              {displayRows.map((row) => {
+                if (row.kind === 'group') {
+                  return (
+                    <div
+                      key={`grp-lane-${row.companyId}`}
+                      className="h-8 border-b border-[#ECEEF4] bg-[#F7F8FC]/85 dark:border-[#232836] dark:bg-[#191D29]/85"
+                    />
+                  );
+                }
+                const task = row.task;
                 const comp = getCompany(task.companyId);
                 const barColor = comp?.color || '#624CD4';
                 const isDragging = dragState?.taskId === task.id;
